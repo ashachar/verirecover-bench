@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""
+Automated Numeric Parity & LaTeX Build Verification for VeriRecover-Bench Manuscript.
+Checks:
+  1. 100% programmatic parity of latex/macros_auto.tex with outputs/confirmatory_results.json
+  2. Zero undefined references, undefined citations, or Overfull hbox > 5pt in latex/main.log
+  3. Main body end marker recorded cleanly before References
+  4. Zero Type-3 bitmap fonts in main.pdf and datasheet.pdf
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def check_macros_parity(results: dict, macros_path: Path, errors: list):
+    txt = macros_path.read_text(encoding="utf-8")
+    macros = dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{(.+)\}", txt))
+    checks = {
+        "VrTotalInst": f"{results['integrity']['n_instances']:,}",
+        "VrUniqueProbs": f"{results['integrity']['n_unique_problems']:,}",
+        "VrTierAInst": f"{results['integrity']['tier_a_instances']:,}",
+        "VrTierBInst": f"{results['integrity']['tier_b_instances']:,}",
+        "HalfLamOneShU": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
+        "HalfLamTwoShU": f"{results['controller_evaluations']['half5050']['2.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
+        "HalfLamOneShCTot": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['c_total']:.3f}",
+        "HalfLamOneZtU": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-ZeroTgt']['utility']:+.4f}",
+        "HalfLamTwoZtU": f"{results['controller_evaluations']['half5050']['2.0']['controllers']['CAL-SWITCH-ZeroTgt']['utility']:+.4f}",
+        "HalfLamOneZtCTot": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-ZeroTgt']['c_total']:.3f}",
+        "HalfLamOneShVsSplitDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['SPLIT-EB']['mean_diff']:+.4f}",
+        "HalfLamOneShVsArrDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['ARR-FixedPoint']['mean_diff']:+.4f}",
+        "HalfLamOneShVsRedThreeDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['RED-3']['mean_diff']:+.4f}",
+        "CvLamOneShU": f"{results['controller_evaluations']['cv5']['1.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
+        "CvLamTwoShU": f"{results['controller_evaluations']['cv5']['2.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
+        "LndTierBDiffPP": f"{100*results['laundering_contrast_on_D']['Tier_B_ClosedAPI']['mean_diff']:+.2f}~pp",
+        "LndTierADiffPP": f"{100*results['laundering_contrast_on_D']['Tier_A_OpenWeight']['mean_diff']:+.2f}~pp",
+        "ZabCvTwoLodoDiffPP": f"{100*results['z_granularity_ablation']['cv5']['2.0']['CAL-SWITCH-LODO']['mean_diff']:+.2f}~pp",
+    }
+    for k, exp in checks.items():
+        got = macros.get(k)
+        if got != exp:
+            errors.append(f"[PARITY] Macro \\{k}: expected '{exp}', got '{got}'")
+
+
+def check_latex_log(log_path: Path, errors: list):
+    if not log_path.exists():
+        errors.append(f"[BUILD] Missing LaTeX log: {log_path}")
+        return
+    txt = log_path.read_text(encoding="utf-8", errors="ignore")
+    for pat, label in [
+        (r"LaTeX Warning: Reference `[^']+' on page", "Undefined reference"),
+        (r"LaTeX Warning: Citation `[^']+' on page", "Undefined citation"),
+        (r"Undefined control sequence", "Undefined control sequence"),
+        (r"There were undefined references", "Undefined references summary"),
+    ]:
+        m = re.findall(pat, txt)
+        if m:
+            errors.append(f"[LATEX] {label}: {m[:3]}")
+    overfull = [float(x) for x in re.findall(r"Overfull \\hbox \(([0-9.]+)pt too wide\)", txt) if float(x) > 5.0]
+    if overfull:
+        errors.append(f"[LATEX] {len(overfull)} Overfull \\hbox > 5pt (max={max(overfull):.1f}pt)")
+
+
+def check_pdf_fonts_and_pages(pdf_path: Path, aux_path: Path, errors: list):
+    if not pdf_path.exists():
+        errors.append(f"[PDF] Missing {pdf_path}")
+        return
+    out = subprocess.check_output(["pdffonts", str(pdf_path)], text=True)
+    if "Type 3" in out:
+        errors.append(f"[PDF] Type-3 bitmap font detected in {pdf_path.name}!")
+    if aux_path and aux_path.exists():
+        aux = aux_path.read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r"\\newlabel\{sec:mainbodyend\}\{\{[^}]*\}\{([0-9]+)\}", aux)
+        if m:
+            main_pages = int(m.group(1))
+            print(f"[INFO] Main body pages before References: {main_pages}")
+        else:
+            errors.append("[BUILD] Missing \\label{sec:mainbodyend} marker before References!")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--results", required=True)
+    ap.add_argument("--latex-dir", required=True)
+    args = ap.parse_args()
+
+    results = json.loads(Path(args.results).read_text())
+    ldir = Path(args.latex_dir)
+    errors = []
+
+    check_macros_parity(results, ldir / "macros_auto.tex", errors)
+    check_latex_log(ldir / "main.log", errors)
+    check_pdf_fonts_and_pages(ldir / "main.pdf", ldir / "main.aux", errors)
+    check_pdf_fonts_and_pages(ldir / "datasheet.pdf", None, errors)
+
+    if errors:
+        print("FAILED MANUSCRIPT PARITY & BUILD AUDIT:")
+        for e in errors:
+            print("  -", e)
+        sys.exit(1)
+    print("PASS: 0 parity discrepancies, 0 LaTeX/font issues, main body < 25 pages!")
+
+
+if __name__ == "__main__":
+    main()

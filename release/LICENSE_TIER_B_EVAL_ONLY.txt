@@ -1,0 +1,6 @@
+VeriRecover-Bench Tier B Non-Commercial Evaluation-Only Research License
+Applies to: verirecover_tier_b_eval_only.jsonl.gz (structured telemetry, verifier verdicts, categorical diagnostic classes, gold ground-truth labels, token/latency metadata, and SHA-256 digests for Anthropic Claude and Google Gemini evaluation runs; excludes raw completion text).
+
+Permitted Use: Reproducing benchmark analyses, statistical tests, and test-time controller evaluations for academic, auditing, and non-commercial research purposes.
+Prohibited Use: Training, fine-tuning, distilling, or building competing foundation models.
+Copyright (c) 2026 Amir Shachar (Riskernel).

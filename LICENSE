@@ -1,0 +1,15 @@
+VeriRecover-Bench Multi-Tier Repository Licensing Summary
+=========================================================
+
+This repository distributes code and research benchmark data under distinct tier-specific licenses:
+
+1. Code and Evaluation Harness (`scripts/`, `release/verirecover_eval/`):
+   Licensed under the Apache License, Version 2.0 (see `release/verirecover_eval/LICENSE`).
+
+2. Tier A Open-Weight Dataset (`release/verirecover_tier_a_cc_by_4.jsonl.gz`):
+   Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0)
+   (see `release/LICENSE_TIER_A_CC_BY_4.txt`).
+
+3. Tier B Structured Evaluation Telemetry (`release/verirecover_tier_b_eval_only.jsonl.gz`):
+   Licensed under the Non-Commercial Evaluation-Only / No-Model-Training Research License
+   (see `release/LICENSE_TIER_B_EVAL_ONLY.txt`).

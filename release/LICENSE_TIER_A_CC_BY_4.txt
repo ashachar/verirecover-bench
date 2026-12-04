@@ -1,0 +1,4 @@
+Creative Commons Attribution 4.0 International (CC-BY-4.0)
+Applies to: VeriRecover-Bench Tier A Open-Weight Multi-Round Trajectories (verirecover_tier_a_cc_by_4.jsonl.gz: qwen2.5-7b-instruct [Apache-2.0 weights] and phi-4-mini-instruct [MIT weights], executed locally via Apple MLX (mlx-lm, 4-bit quantization) with strictly local cross-vendor math verification and zero third-party API terms).
+Full license text: https://creativecommons.org/licenses/by/4.0/legalcode
+Copyright (c) 2026 Amir Shachar (Riskernel).

@@ -1,0 +1,820 @@
+#!/usr/bin/env python3
+"""
+Programmatic Single-Source-of-Truth Artifact Generator for VeriRecover-Bench Manuscript.
+Reads EXCLUSIVELY from `outputs/confirmatory_results.json` and writes:
+  1. latex/macros_auto.tex                  (all numeric macros cited in prose; zero manual drift)
+  2. latex/tables/tab_all_cells.tex         (all 30 cells)
+  3. latex/tables/tab_laundering.tex        (laundering contrast on D + Tier A/B + BigCodeBench k=1,2,3)
+  4. latex/tables/tab_main_half5050.tex     (frozen half5050 14-baseline vs adaptive controllers)
+  5. latex/tables/tab_cv5_healthy4.tex      (per-suite, Healthy-4, Tier A/B breakdown)
+  6. latex/tables/tab_eb_certificates.tex   (single-model |M|=1 EB activation curve on real collapsed cell vs 29 cells)
+  7. latex/tables/tab_loco_audit.tex        (complete 30-cell transparent LOCO audit)
+  8. latex/tables/tab_compute_tokens.tex    (dual compute C_G, C_V, C_Tot, tokens, latency)
+  9. latex/figures/fig1..fig6.{pdf,png}     (6 publication-grade 300-DPI vector PDF + PNG figures, Type-42 fonts)
+"""
+import argparse
+import json
+import re
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+import numpy as np
+
+plt.rcParams.update({
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
+    "font.family": "sans-serif",
+    "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
+    "font.size": 9.5,
+    "axes.titlesize": 10.5,
+    "axes.titleweight": "bold",
+    "axes.labelsize": 9.5,
+    "xtick.labelsize": 8.5,
+    "ytick.labelsize": 8.5,
+    "legend.fontsize": 7.8,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.grid": True,
+    "grid.alpha": 0.25,
+    "grid.linestyle": "--",
+})
+
+PAL = {
+    "navy": "#1F4E79",
+    "vermilion": "#D55E00",
+    "teal": "#009E73",
+    "amber": "#E69F00",
+    "plum": "#CC79A7",
+    "sky": "#56B4E9",
+    "slate": "#555555",
+    "light": "#BBBBBB",
+}
+
+SUITE_LABELS = {
+    "lcb_code": "LiveCodeBench v6",
+    "bcb_code": "BigCodeBench",
+    "pddl_explicit": "Planetarium Exp.",
+    "math_xfam": "Math (AIME+Omni)",
+    "pddl_abstract": "Planetarium Abst.",
+}
+
+SUITE_SHORT = {
+    "lcb_code": "LCB-v6",
+    "bcb_code": "BCB",
+    "pddl_explicit": "PDDL-Exp",
+    "math_xfam": "Math-xFam",
+    "pddl_abstract": "PDDL-Abst",
+}
+
+MODEL_SHORT = {
+    "qwen2.5-7b-instruct": "Qwen2.5-7B (A)",
+    "phi-4-mini-instruct": "Phi-4-Mini (A)",
+    "claude-haiku-4-5": "Claude-Haiku-4.5 (B)",
+    "claude-sonnet-4-6": "Claude-Sonnet-4.6 (B)",
+    "gemini-3.1-flash-lite": "Gemini-3.1-FL (B)",
+    "gemini-2.5-flash": "Gemini-2.5-Flash (B)",
+}
+
+
+def fmt_s(v, dec=4):
+    if v is None:
+        return "--"
+    return f"{v:+.{dec}f}"
+
+
+def fmt_u(v, dec=4):
+    if v is None:
+        return "--"
+    return f"{v:.{dec}f}"
+
+
+def fmt_pct(v, dec=1):
+    if v is None:
+        return "--"
+    return f"{100.0 * v:.{dec}f}\\%"
+
+
+def fmt_p(p):
+    if p < 0.0005:
+        return "$<0.001$"
+    return f"{p:.4f}"
+
+
+def fmt_p_math(p):
+    if p < 0.0005:
+        return "< 0.001"
+    return f"= {p:.4f}"
+
+
+def tex_escape(s):
+    return s.replace("_", "\\_").replace("->", "$\\to$")
+
+
+def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
+    used = None
+    if main_tex_path is not None and main_tex_path.exists():
+        used = set(re.findall(r"\\([A-Za-z]+)", main_tex_path.read_text(encoding="utf-8")))
+    lines = ["% AUTO-GENERATED FROM outputs/confirmatory_results.json (used macros only) - DO NOT EDIT MANUALLY!"]
+    def add(name, val):
+        if used is None or name in used:
+            lines.append(f"\\newcommand{{\\{name}}}{{{val}}}")
+
+    integ = d["integrity"]
+    add("VrTotalInst", f"{integ['n_instances']:,}")
+    add("VrUniqueProbs", f"{integ['n_unique_problems']:,}")
+    add("VrTierAInst", f"{integ['tier_a_instances']:,}")
+    add("VrTierBInst", f"{integ['tier_b_instances']:,}")
+
+    lc = d["laundering_contrast_on_D"]
+    for key, pref in [
+        ("bcb_code", "Bcb"),
+        ("lcb_code", "Lcb"),
+        ("math_xfam", "Math"),
+        ("math_aime_2024_2025", "Aime"),
+        ("math_omni_math", "Omni"),
+        ("pddl_explicit", "PddlExp"),
+        ("pddl_abstract", "PddlAbst"),
+        ("pddl_stratified", "PddlStrat"),
+        ("ALL_CODE_LCB_BCB", "AllCode"),
+        ("Healthy_4", "HealthyFour"),
+        ("Tier_A_OpenWeight", "TierA"),
+        ("Tier_B_ClosedAPI", "TierB"),
+        ("Tier_B_pddl_abstract", "TierBPddlAbst"),
+        ("Tier_B_lcb_code", "TierBLcb"),
+        ("Tier_B_bcb_code", "TierBBcb"),
+        ("ALL_SUITES", "AllSuites"),
+    ]:
+        if key not in lc:
+            continue
+        r = lc[key]
+        add(f"Lnd{pref}ND", str(r["n_D"]))
+        add(f"Lnd{pref}Cl", str(r["n_clusters"]))
+        add(f"Lnd{pref}Rep", f"{100*r['L_REP']:.2f}\\%")
+        add(f"Lnd{pref}Red", f"{100*r['L_RED']:.2f}\\%")
+        add(f"Lnd{pref}Rv", f"{100*r['L_RV']:.2f}\\%")
+        add(f"Lnd{pref}DiffPP", f"{100*r['mean_diff']:+.2f}~pp")
+        add(f"Lnd{pref}Ratio", f"{(r['L_REP']/r['L_RED']):.2f}$\\times$" if r["L_RED"] > 1e-9 else "$\\infty$")
+        add(f"Lnd{pref}P", fmt_p_math(r["p_perm_cluster"]))
+
+    for k, kw in ((1, "One"), (2, "Two"), (3, "Three")):
+        b = d["bcb_visible_test_ablation"][f"k={k}"]
+        add(f"BcbK{kw}Prec", f"{100*b['verifier_precision']:.1f}\\%")
+        add(f"BcbK{kw}Rep", f"{100*b['L_REP_under_vk']:.2f}\\%")
+        add(f"BcbK{kw}Red", f"{100*b['L_RED_under_vk']:.2f}\\%")
+        add(f"BcbK{kw}DiffPP", f"{100*b['mean_diff']:+.2f}~pp")
+        add(f"BcbK{kw}P", fmt_p_math(b["p_perm_cluster"]))
+
+    hz = d["competing_risks_hazards"]["ALL_SUITES"]
+    add("HzNRej", f"{hz['n_rej']:,}")
+    for arm in ("REP", "RV", "RED"):
+        h = hz[arm]
+        add(f"Hz{arm}AOne", f"{h['a1']:.4f}")
+        add(f"Hz{arm}BOne", f"{h['b1']:.4f}")
+        add(f"Hz{arm}ATwo", f"{h['a2']:.4f}")
+        add(f"Hz{arm}BTwo", f"{h['b2']:.4f}")
+        add(f"Hz{arm}NTwo", str(h["n_r2"]))
+
+    for mode, mtag in (("half5050", "Half"), ("cv5", "Cv")):
+        for lam_s, ltag in (("0.0", "LamZero"), ("0.5", "LamHalf"), ("1.0", "LamOne"), ("2.0", "LamTwo")):
+            e = d["controller_evaluations"][mode][lam_s]
+            for cname, ctag in [
+                ("CAL-SWITCH-ZeroTgt", "Zt"),
+                ("CAL-SWITCH-Shrink", "Sh"),
+                ("CAL-SWITCH-LODO", "Lodo"),
+                ("ABSTAIN-Gate-EB", "AbstEb"),
+                ("ABSTAIN-Gate-EB-Simul", "AbstSim"),
+                ("ABSTAIN-Gate-EB-Cell", "AbstCell"),
+                ("CAL-SWITCH-EB", "FullEb"),
+                ("CAL-SWITCH-EB-Exact26", "ExactEb"),
+            ]:
+                c = e["controllers"][cname]
+                add(f"{mtag}{ltag}{ctag}U", fmt_s(c["utility"]))
+                add(f"{mtag}{ltag}{ctag}Acc", fmt_u(c["acc_shipped"]))
+                add(f"{mtag}{ltag}{ctag}Wr", fmt_u(c["wrong_shipped"]))
+                add(f"{mtag}{ltag}{ctag}CTot", f"{c['c_total']:.3f}")
+                add(f"{mtag}{ltag}{ctag}Tok", f"{c['mean_tokens']:,.0f}")
+            for pol, ptag in [
+                ("OS-Ship", "OsShip"), ("OS-Gate", "OsGate"), ("SR-Ship", "SrShip"), ("SR-Gate", "SrGate"),
+                ("REP-1", "RepOne"), ("REP-2", "RepTwo"), ("RV-2", "RvTwo"), ("RED-1", "RedOne"),
+                ("RED-2", "RedTwo"), ("RED-3", "RedThree"), ("REP->RED", "RepRed"),
+                ("ARR-FixedPoint", "Arr"), ("SPLIT-EB", "SplitEb"), ("ABSTAIN", "Abstain"),
+            ]:
+                b = e["baselines"][pol]
+                add(f"{mtag}{ltag}{ptag}U", fmt_s(b["utility"]))
+                add(f"{mtag}{ltag}{ptag}CTot", f"{b['c_total']:.3f}")
+
+            best_b_name, best_b_val = max(((k, v["utility"]) for k, v in e["baselines"].items()), key=lambda x: x[1])
+            add(f"{mtag}{ltag}BestBaseName", tex_escape(best_b_name))
+            add(f"{mtag}{ltag}BestBaseU", fmt_s(best_b_val))
+
+            for cname, ctag in (("CAL-SWITCH-ZeroTgt", "Zt"), ("CAL-SWITCH-Shrink", "Sh")):
+                cc = e["controllers"][cname]["comparisons"]
+                w14 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and cv["p_holm_per_lam"] < 0.05)
+                w56 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and cv["p_holm_global56"] < 0.05)
+                add(f"{mtag}{ltag}{ctag}WinsLam", str(w14))
+                add(f"{mtag}{ltag}{ctag}WinsG", str(w56))
+                add(f"{mtag}{ltag}{ctag}VsBestDiff", fmt_s(cc[best_b_name]["mean_diff"]))
+                add(f"{mtag}{ltag}{ctag}VsBestPh", fmt_p_math(cc[best_b_name]["p_holm_per_lam"]))
+                add(f"{mtag}{ltag}{ctag}VsBestPg", fmt_p_math(cc[best_b_name]["p_holm_global56"]))
+                add(f"{mtag}{ltag}{ctag}VsSplitDiff", fmt_s(cc["SPLIT-EB"]["mean_diff"]))
+                add(f"{mtag}{ltag}{ctag}VsSplitPh", fmt_p_math(cc["SPLIT-EB"]["p_holm_per_lam"]))
+                add(f"{mtag}{ltag}{ctag}VsArrDiff", fmt_s(cc["ARR-FixedPoint"]["mean_diff"]))
+                add(f"{mtag}{ltag}{ctag}VsArrPh", fmt_p_math(cc["ARR-FixedPoint"]["p_holm_per_lam"]))
+                add(f"{mtag}{ltag}{ctag}VsRedThreeDiff", fmt_s(cc["RED-3"]["mean_diff"]))
+                add(f"{mtag}{ltag}{ctag}VsRedThreePh", fmt_p_math(cc["RED-3"]["p_holm_per_lam"]))
+
+            h4 = d["healthy4_excl_pddl_abstract"][mode][lam_s]
+            add(f"{mtag}{ltag}HFourZtU", fmt_s(h4["controllers"]["CAL-SWITCH-ZeroTgt"]["utility"]))
+            add(f"{mtag}{ltag}HFourShU", fmt_s(h4["controllers"]["CAL-SWITCH-Shrink"]["utility"]))
+            add(f"{mtag}{ltag}HFourSplitU", fmt_s(h4["baselines"]["SPLIT-EB"]))
+            add(f"{mtag}{ltag}HFourRedTwoU", fmt_s(h4["baselines"]["RED-2"]))
+            add(f"{mtag}{ltag}HFourRedThreeU", fmt_s(h4["baselines"]["RED-3"]))
+            add(f"{mtag}{ltag}HFourRepTwoU", fmt_s(h4["baselines"]["REP-2"]))
+            add(f"{mtag}{ltag}HFourRepRedU", fmt_s(h4["baselines"]["REP->RED"]))
+            best_h4_nm, best_h4_v = max(h4["baselines"].items(), key=lambda x: x[1])
+            add(f"{mtag}{ltag}HFourBestBaseName", tex_escape(best_h4_nm))
+            add(f"{mtag}{ltag}HFourBestBaseU", fmt_s(best_h4_v))
+
+    # Realized single-cell ABSTAIN-Gate-EB on collapsed cell qwen2.5-7b-instruct | math_xfam
+    c2 = d["abstain_gate_eb_half5050_cal_decisions"]["2.0"]["cell::qwen2.5-7b-instruct|math_xfam"]
+    add("AbstCellQwenCalMuTwo", fmt_s(c2["mean_D_ab"], 3))
+    add("AbstCellQwenLcbTwo", fmt_s(c2["lcb_single_cell"], 3))
+    eb2_50 = d["eb_activation_curve_single_model"]["2.0"]["50"]["abstain_eb_1_collapsed"]
+    eb1_100 = d["eb_activation_curve_single_model"]["1.0"]["100"]["abstain_eb_1_collapsed"]
+    add("EbTwoFiftySw", f"{100*eb2_50['switch_rate']:.1f}\\%")
+    add("EbTwoFiftyGain", fmt_s(eb2_50["gain_over_OS_Gate"], 3))
+    add("EbOneHundredSw", f"{100*eb1_100['switch_rate']:.1f}\\%")
+    add("EbOneHundredGain", fmt_s(eb1_100["gain_over_OS_Gate"], 3))
+
+    for task_k, ttag in [
+        ("REP2_vs_SRShip_lam0", "RepSrZero"),
+        ("REP2_vs_RED2_lam0", "RepRedZero"),
+        ("REP2_vs_RED2_lam1", "RepRedOne"),
+    ]:
+        lk = d["loco_prediction_transparent_30cells"][task_k]
+        for mk, mtag in [("P_decomp", "Dec"), ("P_diag_eb", "Diag"), ("R1_model_pool", "Rone"), ("R2_twoway_ols", "Rtwo"), ("R3_global_mean", "Rthree")]:
+            add(f"Loco{ttag}{mtag}Mae", fmt_u(lk["mae"][mk]))
+            add(f"Loco{ttag}{mtag}Sign", fmt_u(lk["sign_acc"][mk], 2))
+
+    mv = d["math_xfam_verifier_transfer_ablation"]
+    for lam_s, ltag in (("1.0", "One"), ("2.0", "Two")):
+        add(f"MathVer{ltag}AllOther", fmt_s(mv[lam_s]["all6_other5_models"]))
+        add(f"MathVer{ltag}TbSame", fmt_s(mv[lam_s]["tierB4_same_verifier_partner_only"]))
+        add(f"MathVer{ltag}TbCross", fmt_s(mv[lam_s]["tierB4_cross_verifier_only"]))
+        add(f"MathVer{ltag}TbAll", fmt_s(mv[lam_s]["tierB4_other5_models"]))
+
+    zab = d.get("z_granularity_ablation", {})
+    if zab:
+        for mode, mtag in (("half5050", "Half"), ("cv5", "Cv")):
+            for lam_s, ltag in (("1.0", "One"), ("2.0", "Two")):
+                for cname, ctag in (("CAL-SWITCH-Shrink", "Sh"), ("CAL-SWITCH-ZeroTgt", "Zt"), ("CAL-SWITCH-LODO", "Lodo")):
+                    z = zab[mode][lam_s][cname]
+                    add(f"Zab{mtag}{ltag}{ctag}Five", fmt_s(z["u_z5"]))
+                    add(f"Zab{mtag}{ltag}{ctag}Two", fmt_s(z["u_z2"]))
+                    add(f"Zab{mtag}{ltag}{ctag}DiffPP", f"{100*z['mean_diff']:+.2f}~pp")
+                    add(f"Zab{mtag}{ltag}{ctag}P", fmt_p_math(z["p_perm_cluster"]))
+
+    out_path.write_text("\n".join(lines) + "\n")
+
+
+def write_tables(d: dict, tab_dir: Path):
+    tab_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Laundering Table
+    lc = d["laundering_contrast_on_D"]
+    rows_l = [
+        ("bcb_code", "BigCodeBench ($k=2$ visible tests)"),
+        ("lcb_code", "LiveCodeBench v6 (natural public I/O)"),
+        ("math_xfam", "Olympiad Math (all 100, cross-vendor)"),
+        ("math_aime_2024_2025", "\\quad \\emph{-- AIME 2024/2025 subset (60 tasks)}"),
+        ("math_omni_math", "\\quad \\emph{-- Omni-MATH subset (40 tasks)}"),
+        ("pddl_explicit", "Planetarium Explicit-Init (20--30 obj.)"),
+        ("pddl_abstract", "Planetarium Abstract-Init (14--28 obj.)"),
+        ("pddl_stratified", "\\textbf{Pooled PDDL (Explicit + Abstract)}"),
+        ("ALL_CODE_LCB_BCB", "\\textbf{Pooled Code (BCB + LCB)}"),
+        ("Tier_B_ClosedAPI", "\\textbf{Tier B APIs (Claude + Gemini)}"),
+        ("Tier_B_pddl_abstract", "\\quad \\emph{-- Tier B on Planetarium Abstract-Init}"),
+        ("Tier_A_OpenWeight", "\\textbf{Tier A Local Small Models (Qwen2.5-7B + Phi-4-Mini)}"),
+        ("ALL_SUITES", "\\textbf{All 5 Suites Pooled (6 Models)}"),
+    ]
+    t = [
+        "\\begin{tabular}{@{}lrrrrrrr@{}}",
+        "\\toprule",
+        "Suite / Slice & $n_D$ & Clust. & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ & $L_{\\text{RV}|D}$ & Diff (95\\% CI) & $p_{\\text{perm}}$ \\\\",
+        "\\midrule",
+    ]
+    for key, lbl in rows_l:
+        if key not in lc:
+            continue
+        r = lc[key]
+        if key == "pddl_stratified":
+            t.append("\\midrule")
+        ci = f"[{100*r['ci95_cluster'][0]:+.1f}, {100*r['ci95_cluster'][1]:+.1f}]"
+        t.append(
+            f"{lbl} & {r['n_D']} & {r['n_clusters']} & {fmt_pct(r['L_REP'], 1)} & {fmt_pct(r['L_RED'], 1)} & "
+            f"{fmt_pct(r['L_RV'], 1)} & {100*r['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+        )
+    t += [
+        "\\midrule",
+        "\\multicolumn{8}{@{}l}{\\emph{Controlled BigCodeBench Visible-Test Strength Ablation (matched $D_{k=2}$ trajectories under $v_{k\\in\\{1,2,3\\}}$):}} \\\\",
+    ]
+    for k in (1, 2, 3):
+        b = d["bcb_visible_test_ablation"][f"k={k}"]
+        ci = f"[{100*b['ci95_cluster'][0]:+.1f}, {100*b['ci95_cluster'][1]:+.1f}]"
+        t.append(
+            f"\\quad BigCodeBench $k={k}$ (prec.\\ {fmt_pct(b['verifier_precision'], 1)}) & {b['matched_D2_n']} & {b['n_clusters']} & "
+            f"{fmt_pct(b['L_REP_under_vk'], 1)} & {fmt_pct(b['L_RED_under_vk'], 1)} & -- & "
+            f"{100*b['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(b['p_perm_cluster'])} \\\\"
+        )
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_laundering.tex").write_text("\n".join(t) + "\n")
+
+    # 2. Main Frozen half5050 Table (comparing Shrink [primary within-cell] & ZeroTgt against all 14 baselines!)
+    h = d["controller_evaluations"]["half5050"]
+    t = [
+        "\\begin{tabular}{@{}lrrrrrr@{}}",
+        "\\toprule",
+        "Policy / Controller & $\\lambda=0.0$ ($C_{\\text{Tot}}$) & $\\lambda=0.5$ ($C_{\\text{Tot}}$) & $\\lambda=1.0$ ($C_{\\text{Tot}}$) & $\\lambda=2.0$ ($C_{\\text{Tot}}$) & Shrink vs.\\ Base ($\\lambda{=}1$: $p_{G56}$) & Shrink vs.\\ Base ($\\lambda{=}2$: $p_{G56}$) \\\\",
+        "\\midrule",
+    ]
+    ctrl_rows = [
+        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink} (within-cell EB)"),
+        ("CAL-SWITCH-ZeroTgt", "\\textbf{CAL-SWITCH-ZeroTgt} (0 tgt gold)"),
+        ("ABSTAIN-Gate-EB-Cell", "\\textbf{ABSTAIN-Gate-EB} (Cor.\\ 3.1, $|\\mathcal{M}|=1$)"),
+        ("ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB (Cor.\\ 3.1, dom-pool)"),
+        ("CAL-SWITCH-EB", "CAL-SWITCH-EB (Thm.\\ 3, cons.\\ 40)"),
+        ("CAL-SWITCH-LODO", "CAL-SWITCH-LODO (0 tgt-dom gold)"),
+    ]
+    for cn, lbl in ctrl_rows:
+        vals = [f"{fmt_s(h[ls]['controllers'][cn]['utility'])} ({h[ls]['controllers'][cn]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        if cn == "CAL-SWITCH-Shrink":
+            c1 = f"\\emph{{Ref.\\ (Acc {h['1.0']['controllers'][cn]['acc_shipped']:.3f}, Wr {h['1.0']['controllers'][cn]['wrong_shipped']:.3f})}}"
+            c2 = f"\\emph{{Ref.\\ (Acc {h['2.0']['controllers'][cn]['acc_shipped']:.3f}, Wr {h['2.0']['controllers'][cn]['wrong_shipped']:.3f})}}"
+        else:
+            c1 = f"Acc {h['1.0']['controllers'][cn]['acc_shipped']:.3f}, Wr {h['1.0']['controllers'][cn]['wrong_shipped']:.3f}"
+            c2 = f"Acc {h['2.0']['controllers'][cn]['acc_shipped']:.3f}, Wr {h['2.0']['controllers'][cn]['wrong_shipped']:.3f}"
+        t.append(f"{lbl} & {' & '.join(vals)} & {c1} & {c2} \\\\")
+    t.append("\\midrule")
+    base_order = [
+        "OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate",
+        "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3",
+        "REP->RED", "ARR-FixedPoint", "SPLIT-EB", "ABSTAIN",
+    ]
+    for pol in base_order:
+        vals = [f"{fmt_s(h[ls]['baselines'][pol]['utility'])} ({h[ls]['baselines'][pol]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        c1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
+        c2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
+        s1 = f"{fmt_s(c1['mean_diff'])} ({fmt_p(c1['p_holm_global56'])})"
+        s2 = f"{fmt_s(c2['mean_diff'])} ({fmt_p(c2['p_holm_global56'])})"
+        t.append(f"\\texttt{{{tex_escape(pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_main_half5050.tex").write_text("\n".join(t) + "\n")
+
+    # 3. Per-Suite, Healthy-4 & Tier A/B Table
+    pd_half = d["per_domain_evaluations"]["half5050"]
+    h4_half = d["healthy4_excl_pddl_abstract"]["half5050"]
+    h4_cv = d["healthy4_excl_pddl_abstract"]["cv5"]
+    tr_half = d["tier_a_vs_tier_b_evaluations"]["half5050"]
+    t = [
+        "\\begin{tabular}{@{}lrrrrrrrr@{}}",
+        "\\toprule",
+        "Slice ($\\lambda=1.0$ / $\\lambda=2.0$) & Shrink & ZeroTgt & Abst-Cell & SPLIT-EB & ARR-FP & RED-3 & RED-2 & REP-2 \\\\",
+        "\\midrule",
+    ]
+    for s in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
+        d1, d2 = pd_half["1.0"][s], pd_half["2.0"][s]
+        cols = [
+            f"{fmt_s(d1[k], 3)}/{fmt_s(d2[k], 3)}"
+            for k in ("CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2")
+        ]
+        t.append(f"{SUITE_LABELS[s]} (test) & {' & '.join(cols)} \\\\")
+    t.append("\\midrule")
+    for lbl, h4obj in [("\\textbf{Healthy-4 (half5050, $M{=}200$)}", h4_half), ("\\textbf{Healthy-4 (cv5, $K{=}400$)}", h4_cv)]:
+        e1, e2 = h4obj["1.0"], h4obj["2.0"]
+        def _g(e, k):
+            return e["controllers"][k]["utility"] if k in e["controllers"] else e["baselines"][k]
+        cols = [f"{fmt_s(_g(e1, k), 3)}/{fmt_s(_g(e2, k), 3)}" for k in ("CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2")]
+        t.append(f"{lbl} & {' & '.join(cols)} \\\\")
+    t.append("\\midrule")
+    for tkey, tlbl in [("Tier_A_OpenWeight", "Tier A Open-Weight (half5050)"), ("Tier_B_ClosedAPI", "Tier B Closed-API (half5050)")]:
+        e1, e2 = tr_half["1.0"][tkey], tr_half["2.0"][tkey]
+        cols = [f"{fmt_s(e1[k], 3)}/{fmt_s(e2[k], 3)}" for k in ("CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2")]
+        t.append(f"{tlbl} & {' & '.join(cols)} \\\\")
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_cv5_healthy4.tex").write_text("\n".join(t) + "\n")
+
+    # 4. Single-Model (|M|=1) EB Certificates Table (lam=1.0 & lam=2.0 on real collapsed cell vs 29 healthy cells!)
+    ebc = d["eb_activation_curve_single_model"]
+    t = [
+        "\\begin{tabular}{@{}rrrrrrr@{}}",
+        "\\toprule",
+        "$\\lambda$ / $K$ Probs & Cons.-EB (40) & Exact-EB (26) & Abst-EB ($L_1$) & Abst-EB ($L_{30}$) & Other-29 ($L_1$) & Other-29 ($L_{30}$) \\\\",
+        "\\midrule",
+    ]
+    for ls, lhdr in (("1.0", "$\\lambda=1.0$"), ("2.0", "$\\lambda=2.0$")):
+        if ls == "2.0":
+            t.append("\\midrule")
+        for ks in ("20", "50", "100", "250", "500"):
+            e = ebc[ls][ks]
+            def _cell(k):
+                v = e[k]
+                return f"{v['switch_rate']:.2f} / {v['gain_over_OS_Gate']:+.3f} / {v['zero_slack_safety']:.3f}"
+            t.append(
+                f"{lhdr}, $K={ks}$ & {_cell('full_eb_cons_collapsed')} & {_cell('full_eb_26_collapsed')} & "
+                f"{_cell('abstain_eb_1_collapsed')} & {_cell('abstain_eb_30_collapsed')} & "
+                f"{_cell('abstain_eb_1_healthy29')} & {_cell('abstain_eb_30_healthy29')} \\\\"
+            )
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_eb_certificates.tex").write_text("\n".join(t) + "\n")
+
+    # 5. LOCO Audit Table
+    loco = d["loco_prediction_transparent_30cells"]
+    t = [
+        "\\begin{tabular}{@{}lrrrrr@{}}",
+        "\\toprule",
+        "LOCO Task (30 Cells, MAE / Sign Acc.) & \\texttt{P\\_decomp} & \\texttt{P\\_diag\\_eb} & \\texttt{R1\\_model} & \\texttt{R2\\_ols} & \\texttt{R3\\_global} \\\\",
+        "\\midrule",
+    ]
+    for tk, lbl in [
+        ("REP2_vs_SRShip_lam0", "\\texttt{REP-2} $-$ \\texttt{SR-Ship} ($\\lambda=0.0$)"),
+        ("REP2_vs_RED2_lam0", "\\texttt{REP-2} $-$ \\texttt{RED-2} ($\\lambda=0.0$)"),
+        ("REP2_vs_RED2_lam1", "\\texttt{REP-2} $-$ \\texttt{RED-2} ($\\lambda=1.0$)"),
+    ]:
+        v = loco[tk]
+        cols = [f"{v['mae'][m]:.4f} / {v['sign_acc'][m]:.2f}" for m in ("P_decomp", "P_diag_eb", "R1_model_pool", "R2_twoway_ols", "R3_global_mean")]
+        t.append(f"{lbl} & {' & '.join(cols)} \\\\")
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_loco_audit.tex").write_text("\n".join(t) + "\n")
+
+    # 6. Dual Compute, Tokens & Latency Table
+    e1, e2 = h["1.0"], h["2.0"]
+    t = [
+        "\\begin{tabular}{@{}lrrrrrrr@{}}",
+        "\\toprule",
+        "Policy / Controller & $U_{\\lambda=1.0}$ & $U_{\\lambda=2.0}$ & $C_G$ ($\\lambda{=}1$) & $C_V$ ($\\lambda{=}1$) & $C_{\\text{Tot}}$ ($\\lambda{=}1$) & Mean Tokens & Mean Latency (s) \\\\",
+        "\\midrule",
+    ]
+    for nm, is_ctrl in [
+        ("CAL-SWITCH-Shrink", True), ("CAL-SWITCH-ZeroTgt", True), ("ABSTAIN-Gate-EB-Cell", True),
+        ("SPLIT-EB", False), ("ARR-FixedPoint", False), ("RED-3", False), ("RED-2", False),
+        ("REP->RED", False), ("REP-2", False), ("RV-2", False), ("SR-Gate", False),
+        ("SR-Ship", False), ("OS-Gate", False), ("OS-Ship", False), ("ABSTAIN", False),
+    ]:
+        v1 = e1["controllers"][nm] if is_ctrl else e1["baselines"][nm]
+        v2 = e2["controllers"][nm] if is_ctrl else e2["baselines"][nm]
+        lbl = f"\\textbf{{{tex_escape(nm)}}}" if is_ctrl else f"\\texttt{{{tex_escape(nm)}}}"
+        t.append(
+            f"{lbl} & {fmt_s(v1['utility'])} & {fmt_s(v2['utility'])} & {v1['c_g']:.3f} & {v1['c_v']:.3f} & "
+            f"{v1['c_total']:.3f} & {v1['mean_tokens']:,.0f} & {v1['mean_latency_ms']/1000.0:.2f} \\\\"
+        )
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_compute_tokens.tex").write_text("\n".join(t) + "\n")
+
+    # 7. Complete Uncensored 30-Cell Appendix Table
+    t = [
+        "\\begin{tabular}{@{}llrrrrrrrrrrr@{}}",
+        "\\toprule",
+        "Model & Suite & $c_0$ & $u_0$ & $d_0$ & $r_0$ & OS-G & REP-2 & RED-2 & RED-3 & $n_D$ & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ \\\\",
+        "\\midrule",
+    ]
+    prev_m = None
+    for c in d["cells"]:
+        if prev_m is not None and c["model"] != prev_m:
+            t.append("\\midrule")
+        prev_m = c["model"]
+        lr = f"{c['L_REP_given_D']:.2f}" if c["L_REP_given_D"] is not None else "--"
+        ld = f"{c['L_RED_given_D']:.2f}" if c["L_RED_given_D"] is not None else "--"
+        t.append(
+            f"{MODEL_SHORT[c['model']]} & {SUITE_SHORT[c['suite']]} & "
+            f"{c['c0']:.2f} & {c['u0']:.2f} & {c['d0']:.2f} & {c['r0']:.2f} & "
+            f"{c['acc_shipped']['OS-Gate']:.2f} & {c['acc_shipped']['REP-2']:.2f} & "
+            f"{c['acc_shipped']['RED-2']:.2f} & {c['acc_shipped']['RED-3']:.2f} & "
+            f"{c['n_D']} & {lr} & {ld} \\\\"
+        )
+    t += ["\\bottomrule", "\\end{tabular}"]
+    (tab_dir / "tab_all_cells.tex").write_text("\n".join(t) + "\n")
+
+    # 8. |Z|=5 vs |Z|=2 Stratum-Granularity Ablation Table
+    zab = d.get("z_granularity_ablation", {})
+    if zab:
+        t = [
+            "\\begin{tabular}{@{}llrrrr@{}}",
+            "\\toprule",
+            "Split / $\\lambda$ & Controller & $|\\mathcal{Z}|=5$ ($U_\\lambda$) & $|\\mathcal{Z}|=2$ ($U_\\lambda$) & $\\Delta_{5-2}$ (95\\% CI) & $p_{\\text{perm}}$ \\\\",
+            "\\midrule",
+        ]
+        for mode, mlbl in (("half5050", "half5050 ($M{=}250$)"), ("cv5", "cv5 ($K{=}500$)")):
+            for ls in ("1.0", "2.0"):
+                for cname, clbl in (
+                    ("CAL-SWITCH-Shrink", "\\texttt{CAL-SWITCH-Shrink}"),
+                    ("CAL-SWITCH-ZeroTgt", "\\texttt{CAL-SWITCH-ZeroTgt}"),
+                    ("CAL-SWITCH-LODO", "\\texttt{CAL-SWITCH-LODO}"),
+                ):
+                    r = zab[mode][ls][cname]
+                    ci = f"[{100*r['ci95_cluster'][0]:+.2f}, {100*r['ci95_cluster'][1]:+.2f}]"
+                    t.append(
+                        f"{mlbl}, $\\lambda={ls}$ & {clbl} & {fmt_s(r['u_z5'])} & {fmt_s(r['u_z2'])} & "
+                        f"{100*r['mean_diff']:+.2f}\\,pp {ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+                    )
+            if mode == "half5050":
+                t.append("\\midrule")
+        t += [
+            "\\midrule",
+            "\\multicolumn{6}{@{}l}{\\emph{Per-suite \\texttt{CAL-SWITCH-Shrink} breakdown on frozen \\texttt{half5050} ($\\lambda=1.0$ / $\\lambda=2.0$):}} \\\\",
+            "Suite (test, $M{=}50$) & Comparison & $|\\mathcal{Z}|=5$ & $|\\mathcal{Z}|=2$ & Fixed \\texttt{REP-2} & Shrink$_{|Z|=5}-$\\texttt{REP-2} \\\\",
+            "\\midrule",
+        ]
+        pd_h = d["per_domain_evaluations"]["half5050"]
+        for s in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
+            s1 = zab["half5050"]["1.0"]["per_suite"][s]["CAL-SWITCH-Shrink"]
+            s2 = zab["half5050"]["2.0"]["per_suite"][s]["CAL-SWITCH-Shrink"]
+            r1 = pd_h["1.0"][s]["REP-2"]
+            r2 = pd_h["2.0"][s]["REP-2"]
+            d1 = s1["u_z5"] - r1
+            d2 = s2["u_z5"] - r2
+            t.append(
+                f"{SUITE_LABELS[s]} & $\\lambda=1.0$ / $2.0$ & "
+                f"{fmt_s(s1['u_z5'], 3)} / {fmt_s(s2['u_z5'], 3)} & "
+                f"{fmt_s(s1['u_z2'], 3)} / {fmt_s(s2['u_z2'], 3)} & "
+                f"{fmt_s(r1, 3)} / {fmt_s(r2, 3)} & "
+                f"{100*d1:+.1f} / {100*d2:+.1f}\\,pp \\\\"
+            )
+        t += ["\\bottomrule", "\\end{tabular}"]
+        (tab_dir / "tab_z_ablation.tex").write_text("\n".join(t) + "\n")
+
+
+def save_fig(fig, fig_dir: Path, name: str):
+    fig.savefig(fig_dir / f"{name}.pdf", bbox_inches="tight")
+    fig.savefig(fig_dir / f"{name}.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def make_figures(d: dict, fig_dir: Path):
+    fig_dir.mkdir(parents=True, exist_ok=True)
+
+    # FIG 1: Laundering across suites & Tier A vs Tier B + BigCodeBench k=1,2,3 verifier-strength sweep
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.85), gridspec_kw={"width_ratios": [1.45, 1.0]})
+    lc = d["laundering_contrast_on_D"]
+    keys = ["Tier_B_ClosedAPI", "Tier_A_OpenWeight", "pddl_abstract", "lcb_code", "bcb_code", "math_aime_2024_2025", "math_omni_math"]
+    labels = ["Tier B\nAPI", "Tier A\nSmall", "PDDL\nAbst.", "LCB-v6", "BCB\n(k=2)", "AIME\n24/25", "Omni-\nMATH"]
+    x = np.arange(len(keys))
+    w = 0.26
+    y_rep = [100 * lc[k]["L_REP"] for k in keys]
+    y_rv  = [100 * lc[k]["L_RV"]  for k in keys]
+    y_red = [100 * lc[k]["L_RED"] for k in keys]
+    ax1.bar(x - w, y_rep, width=w, label="REP-2 (diagnostic repair)", color=PAL["vermilion"], alpha=0.92)
+    ax1.bar(x,     y_rv,  width=w, label="RV-2 (binary reject)", color=PAL["amber"], alpha=0.88)
+    ax1.bar(x + w, y_red, width=w, label="RED-2 (memoryless redraw)", color=PAL["navy"], alpha=0.92)
+    ax1.axvline(1.5, color=PAL["slate"], ls=":", lw=1.0)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(labels, fontsize=8.0)
+    ax1.set_ylabel("Error Laundering Rate on $D$ (%)")
+    ax1.set_title("(a) Capability- & Archetype-Dependent Laundering")
+    ax1.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left")
+    ax1.set_ylim(0, max(y_rep + y_red + y_rv + [30]) * 1.18)
+
+    ks = [1, 2, 3]
+    bcb_k = d["bcb_visible_test_ablation"]
+    p_k = [100 * bcb_k[f"k={k}"]["verifier_precision"] for k in ks]
+    rep_k = [100 * bcb_k[f"k={k}"]["L_REP_under_vk"] for k in ks]
+    red_k = [100 * bcb_k[f"k={k}"]["L_RED_under_vk"] for k in ks]
+    ax2.plot(ks, rep_k, "-o", color=PAL["vermilion"], lw=2.2, ms=7, label="$L_{\\mathrm{REP}|D}$ (%)")
+    ax2.plot(ks, red_k, "-s", color=PAL["navy"], lw=2.2, ms=7, label="$L_{\\mathrm{RED}|D}$ (%)")
+    ax2.fill_between(ks, rep_k, red_k, color=PAL["sky"], alpha=0.18)
+    ax2.set_xticks(ks)
+    ax2.set_xticklabels([f"$k={k}$\n(prec {p:.1f}%)" for k, p in zip(ks, p_k)])
+    ax2.set_xlabel("Visible Unit Tests $k$ (BigCodeBench)")
+    ax2.set_ylabel("Laundering Rate on Matched $D$ (%)")
+    ax2.set_title("(b) Verifier-Strength Sensitivity Sweep")
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper right")
+    ax2.set_ylim(0, max(rep_k + red_k + [15]) * 1.22)
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig1_laundering_regimes")
+
+    # FIG 2: Competing-Risks Hazards + Theoretical Bellman Switching Boundaries
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.7), gridspec_kw={"width_ratios": [1.1, 1.0]})
+    hz = d["competing_risks_hazards"]["ALL_SUITES"]
+    cats = ["REP R1", "REP R2", "RV R1", "RV R2", "RED R1", "RED R2"]
+    a_vals = [100 * hz["REP"]["a1"], 100 * hz["REP"]["a2"], 100 * hz["RV"]["a1"], 100 * hz["RV"]["a2"], 100 * hz["RED"]["a1"], 100 * hz["RED"]["a2"]]
+    b_vals = [100 * hz["REP"]["b1"], 100 * hz["REP"]["b2"], 100 * hz["RV"]["b1"], 100 * hz["RV"]["b2"], 100 * hz["RED"]["b1"], 100 * hz["RED"]["b2"]]
+    x = np.arange(len(cats))
+    ax1.bar(x - 0.18, a_vals, width=0.35, color=PAL["teal"], label="True fix hazard $a_t$")
+    ax1.bar(x + 0.18, b_vals, width=0.35, color=PAL["vermilion"], label="Laundering hazard $b_t$")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(cats)
+    ax1.set_ylabel("Conditional Hazard Rate (%)")
+    ax1.set_title("(a) Competing-Risks Hazards Across Rounds (All 5 Suites)")
+    ax1.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper right")
+    ax1.set_ylim(0, max(a_vals + b_vals + [15]) * 1.25)
+
+    dl = np.linspace(-0.23, 0.25, 200)
+    for lam_v, col, ls in [(0.0, PAL["teal"], "-"), (0.5, PAL["sky"], "--"), (1.0, PAL["amber"], "-."), (2.0, PAL["vermilion"], ":")]:
+        dp_crit = lam_v * dl
+        ax2.plot(dl, dp_crit, color=col, ls=ls, lw=1.8, label=f"$\\Delta p_D = {lam_v:.1f}\\,\\Delta\\ell_D$")
+    ax2.axhline(0, color=PAL["light"], lw=0.8)
+    ax2.axvline(0, color=PAL["light"], lw=0.8)
+    for c in d["cells"]:
+        if c["n_D"] >= 15 and c.get("delta_l_D") is not None and c.get("delta_p_D") is not None:
+            ax2.scatter(c["delta_l_D"], c["delta_p_D"], s=32, color=PAL["navy"], alpha=0.76, edgecolors="white", lw=0.5, zorder=5)
+    ax2.set_xlim(-0.23, 0.25)
+    ax2.set_ylim(-0.15, 0.72)
+    ax2.set_xlabel("$\\Delta\\ell_D = \\ell_{\\mathrm{REP\\text{-}2}|D} - \\ell_{\\mathrm{RED\\text{-}2}|D}$ (Laundering Excess)")
+    ax2.set_ylabel("$\\Delta p_D = p_{\\mathrm{REP\\text{-}2}|D} - p_{\\mathrm{RED\\text{-}2}|D}$ (True-Fix Gain)")
+    ax2.set_title("(b) Prop. 1 Switching Boundaries ($\\Delta p_D = \\lambda\\,\\Delta\\ell_D$)")
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=7.4)
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig2_competing_risks_hazards")
+
+    # FIG 3: Utility vs Total Compute Pareto Frontier (half5050, lam=1.0 and lam=2.0)
+    fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.1), sharey=False)
+    h = d["controller_evaluations"]["half5050"]
+    plot_items = [
+        ("CAL-SWITCH-Shrink", True, PAL["vermilion"], "*", 180, "Shrink"),
+        ("CAL-SWITCH-ZeroTgt", True, PAL["plum"], "D", 75, "ZeroTgt"),
+        ("ABSTAIN-Gate-EB-Cell", True, PAL["teal"], "P", 95, "Abst-EB (cell)"),
+        ("SPLIT-EB", False, PAL["amber"], "s", 65, "SPLIT-EB"),
+        ("ARR-FixedPoint", False, PAL["sky"], "^", 65, "ARR-FP"),
+        ("RED-3", False, PAL["navy"], "v", 60, "RED-3"),
+        ("RED-2", False, PAL["navy"], "o", 50, "RED-2"),
+        ("REP-2", False, PAL["slate"], "o", 50, "REP-2"),
+        ("REP->RED", False, PAL["slate"], "x", 55, "REP->RED"),
+        ("SR-Gate", False, PAL["light"], "o", 45, "SR-Gate"),
+        ("OS-Gate", False, PAL["slate"], "s", 45, "OS-Gate"),
+        ("ABSTAIN", False, PAL["light"], "d", 45, "ABSTAIN"),
+    ]
+    # Carefully tuned non-overlapping label offsets in display points (offset points)
+    offs_1 = {
+        "Shrink": (7, 4), "ZeroTgt": (-48, 6), "Abst-EB (cell)": (8, 7), "SPLIT-EB": (9, -3),
+        "ARR-FP": (10, -2), "RED-3": (-16, 10), "RED-2": (9, -8), "REP-2": (-42, -5),
+        "REP->RED": (-60, -8), "SR-Gate": (-20, -16), "OS-Gate": (8, -12), "ABSTAIN": (6, 4),
+    }
+    offs_2 = {
+        "Shrink": (7, 4), "ZeroTgt": (-10, 14), "Abst-EB (cell)": (-24, 12), "SPLIT-EB": (-44, 12),
+        "ARR-FP": (12, -2), "RED-3": (-18, 8), "RED-2": (8, -4), "REP-2": (12, 10),
+        "REP->RED": (12, -16), "SR-Gate": (-54, -18), "OS-Gate": (8, -11), "ABSTAIN": (6, 4),
+    }
+    for ax, ls, offs, ttl in [
+        (axes[0], "1.0", offs_1, "(a) Frozen Test Split ($\\lambda=1.0$, $M_{\\mathrm{test}}=250$)"),
+        (axes[1], "2.0", offs_2, "(b) Frozen Test Split ($\\lambda=2.0$, $M_{\\mathrm{test}}=250$)"),
+    ]:
+        e = h[ls]
+        for nm, is_c, col, mk, sz, lbl in plot_items:
+            v = e["controllers"][nm] if is_c else e["baselines"][nm]
+            kw = {"edgecolors": "black", "lw": 0.6} if is_c else ({} if mk == "x" else {"edgecolors": "none"})
+            ax.scatter(v["c_total"], v["utility"], color=col, marker=mk, s=sz, zorder=5 if is_c else 3, **kw)
+            ox, oy = offs.get(lbl, (5, 5))
+            ann_kw = {}
+            if lbl in ("REP->RED", "SR-Gate", "REP-2", "ARR-FP") and ls == "2.0":
+                ann_kw["arrowprops"] = dict(arrowstyle="-", color="#999999", lw=0.6, shrinkA=0, shrinkB=3)
+            elif lbl in ("REP->RED",) and ls == "1.0":
+                ann_kw["arrowprops"] = dict(arrowstyle="-", color="#999999", lw=0.6, shrinkA=0, shrinkB=3)
+            ax.annotate(lbl, (v["c_total"], v["utility"]), textcoords="offset points", xytext=(ox, oy),
+                        fontsize=7.6, fontweight="bold" if lbl in ("Shrink", "ZeroTgt") else "normal", **ann_kw)
+        ax.axhline(0, color=PAL["light"], lw=0.9, ls=":")
+        ax.set_xlabel("Total LLM Calls $C_{\\mathrm{Tot}} = C_G + C_V$")
+        ax.set_ylabel("Selective Utility $U_\\lambda$")
+        ax.set_title(ttl)
+        ax.set_xlim(-0.15, 3.35)
+        ymin = -0.04
+        ymax = max(e["controllers"]["CAL-SWITCH-Shrink"]["utility"], 0.30) + 0.06
+        ax.set_ylim(ymin, ymax)
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig3_pareto_utility_compute")
+
+    # FIG 4: Per-Suite Utility Heatmap + Shrink Action Mix
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.95), gridspec_kw={"width_ratios": [1.4, 1.0]})
+    suites = ["lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"]
+    pols = ["CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
+    pol_lbls = ["Shrink", "ZeroTgt", "Abst-Cell", "SPLIT-EB", "ARR-FP", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
+    pd1 = d["per_domain_evaluations"]["half5050"]["1.0"]
+    mat = np.array([[pd1[s][p] for s in suites] for p in pols])
+    im = ax1.imshow(mat, cmap="RdYlGn", vmin=-0.9, vmax=0.7, aspect="auto")
+    ax1.set_xticks(range(len(suites)))
+    ax1.set_xticklabels([SUITE_SHORT[s] for s in suites], rotation=12)
+    ax1.set_yticks(range(len(pols)))
+    ax1.set_yticklabels(pol_lbls)
+    for i in range(len(pols)):
+        for j in range(len(suites)):
+            val = mat[i, j]
+            ax1.text(j, i, f"{val:+.2f}", ha="center", va="center", fontsize=7.5, color="black" if -0.5 < val < 0.45 else "white")
+    ax1.set_title("(a) Per-Suite Utility $U_{\\lambda=1.0}$ (Frozen Test Split)")
+    ax1.grid(False)
+    fig.colorbar(im, ax=ax1, fraction=0.045, pad=0.03)
+
+    lams = ["0.0", "0.5", "1.0", "2.0"]
+    act_keys = ["OS-Gate", "ABSTAIN", "REP-2", "RED-2", "REP->RED", "SR-Gate", "RV-2", "KEEP-SHIP"]
+    act_cols = [PAL["navy"], PAL["vermilion"], PAL["amber"], PAL["teal"], PAL["plum"], PAL["sky"], PAL["slate"], PAL["light"]]
+    bottom = np.zeros(len(lams))
+    x = np.arange(len(lams))
+    for ak, col in zip(act_keys, act_cols):
+        vals = np.array([100.0 * h[ls]["controllers"]["CAL-SWITCH-Shrink"]["action_mix"].get(ak, 0.0) for ls in lams])
+        if np.any(vals > 0.1):
+            ax2.bar(x, vals, bottom=bottom, width=0.55, color=col, label=ak)
+            bottom += vals
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([f"$\\lambda={ls}$" for ls in lams])
+    ax2.set_ylabel("Selected Action Share (%)")
+    ax2.set_title("(b) CAL-SWITCH-Shrink Action Mix vs. $\\lambda$")
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.95, loc="upper center", ncol=3, fontsize=6.9, columnspacing=0.8, handletextpad=0.4)
+    ax2.set_ylim(0, 134)
+    ax2.set_yticks([0, 20, 40, 60, 80, 100])
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig4_per_domain_heatmap")
+
+    # FIG 5: Single-Model (|M|=1) EB Activation Curve on Real Organically Collapsed Cell (qwen2.5-7b | math_xfam)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.75))
+    ebc = d["eb_activation_curve_single_model"]
+    Ks = [20, 50, 100, 250, 500]
+    series = [
+        ("abstain_eb_1_collapsed", "Cor. 3.1 ABSTAIN-Gate-EB ($L_1$)", PAL["teal"], "o", "-"),
+        ("abstain_eb_30_collapsed", "Cor. 3.1 ABSTAIN-Gate-EB ($L_{30}$)", PAL["sky"], "s", "--"),
+        ("full_eb_26_collapsed", "Thm. 3 CAL-SWITCH-EB (exact 26)", PAL["amber"], "^", "-."),
+        ("full_eb_cons_collapsed", "Thm. 3 CAL-SWITCH-EB (cons. 40)", PAL["vermilion"], "v", ":"),
+    ]
+    for ax, ls, ttl, ymax, ty in [
+        (ax1, "1.0", "(a) Certified Gain on Collapsed Verifier ($\\lambda=1.0$)", 0.66, 0.24),
+        (ax2, "2.0", "(b) Certified Gain on Collapsed Verifier ($\\lambda=2.0$)", 1.48, 0.14),
+    ]:
+        for key, lbl, col, mk, lstyle in series:
+            gn = [ebc[ls][str(k)][key]["gain_over_OS_Gate"] for k in Ks]
+            ax.plot(Ks, gn, marker=mk, color=col, ls=lstyle, lw=2.1, ms=6, label=lbl)
+        ax.axvline(50, color=PAL["slate"], ls=":", lw=1.2)
+        ax.text(46.5, ty, "$K_{\\mathrm{cal}}=50$", fontsize=8, color=PAL["slate"], ha="right", va="center")
+        ax.set_xscale("log")
+        ax.set_xticks(Ks)
+        ax.set_xticklabels([str(k) for k in Ks])
+        ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+        ax.set_ylim(-0.04 * ymax, ymax)
+        ax.set_xlabel("Independent Calibration Problems $K$ (Single-Model $|\\mathcal{M}|=1$)")
+        ax.set_ylabel("Certified Utility Gain over OS-Gate")
+        ax.set_title(ttl)
+        ax.legend(frameon=True, facecolor="white", framealpha=0.95, loc="upper left", fontsize=7.3)
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig5_eb_activation_curves")
+
+    # FIG 6: 30-Cell LOCO Audit + Math Verifier Transfer Ablation
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.7))
+    loco = d["loco_prediction_transparent_30cells"]
+    tasks = [("REP2_vs_SRShip_lam0", "REP2$-$SR-Ship\n($\\lambda=0$)"),
+             ("REP2_vs_RED2_lam0", "REP2$-$RED2\n($\\lambda=0$)"),
+             ("REP2_vs_RED2_lam1", "REP2$-$RED2\n($\\lambda=1$)")]
+    meths = [("P_decomp", "P_decomp", PAL["vermilion"]),
+             ("P_diag_eb", "P_diag_eb", PAL["amber"]),
+             ("R1_model_pool", "R1_model", PAL["sky"]),
+             ("R2_twoway_ols", "R2_ols", PAL["plum"]),
+             ("R3_global_mean", "R3_global", PAL["navy"])]
+    x = np.arange(len(tasks))
+    w = 0.15
+    for idx, (mk, mlbl, col) in enumerate(meths):
+        vals = [loco[tk]["mae"][mk] for tk, _ in tasks]
+        ax1.bar(x + (idx - 2) * w, vals, width=w, color=col, label=mlbl)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([tl for _, tl in tasks])
+    ax1.set_ylabel("Leave-One-Cell-Out MAE (30 Cells)")
+    ax1.set_title("(a) LOCO Scalar Gap Transfer Audit (Theorem 4)")
+    ax1.legend(frameon=True, facecolor="white", framealpha=0.92, ncol=2, fontsize=7.4)
+
+    mv = d["math_xfam_verifier_transfer_ablation"]
+    cats = ["All 5 Other\nModels", "Same-Verifier\nPartner", "Cross-Verifier\nOnly", "OS-Gate\nBaseline", "RED-2\nBaseline"]
+    kmap = ["tierB4_other5_models", "tierB4_same_verifier_partner_only", "tierB4_cross_verifier_only", "tierB4_OS_Gate", "tierB4_RED2"]
+    x2 = np.arange(len(cats))
+    v1 = [mv["1.0"][k] for k in kmap]
+    v2 = [mv["2.0"][k] for k in kmap]
+    ax2.bar(x2 - 0.18, v1, width=0.34, color=PAL["navy"], label="$\\lambda=1.0$")
+    ax2.bar(x2 + 0.18, v2, width=0.34, color=PAL["vermilion"], label="$\\lambda=2.0$")
+    for xi, y1, y2 in zip(x2, v1, v2):
+        ax2.text(xi - 0.18, y1 + 0.008, f"{y1:+.2f}", ha="center", va="bottom", fontsize=6.8, color=PAL["navy"])
+        if y2 >= 0:
+            ax2.text(xi + 0.18, y2 + 0.008, f"{y2:.2f}" if abs(y2) < 0.005 else f"{y2:+.2f}", ha="center", va="bottom", fontsize=6.8, color=PAL["vermilion"])
+        else:
+            ax2.text(xi + 0.18, y2 - 0.008, f"{y2:+.2f}", ha="center", va="top", fontsize=6.8, color=PAL["vermilion"])
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(cats, fontsize=8.0)
+    ax2.set_ylabel("Out-of-Sample Utility $U_\\lambda$ (Math-xFam)")
+    ax2.set_title("(b) Verifier-Transfer Ablation (Tier B Math, CV5)")
+    ax2.axhline(0, color=PAL["light"], lw=0.8)
+    ax2.set_ylim(-0.185, 0.285)
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper right")
+    fig.tight_layout()
+    save_fig(fig, fig_dir, "fig6_loco_and_transfer")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--results", required=True)
+    ap.add_argument("--latex-dir", required=True)
+    args = ap.parse_args()
+
+    d = json.loads(Path(args.results).read_text())
+    ldir = Path(args.latex_dir)
+    write_macros(d, ldir / "macros_auto.tex", main_tex_path=ldir / "main.tex")
+    write_tables(d, ldir / "tables")
+    make_figures(d, ldir / "figures")
+    print(f"GENERATED macros_auto.tex, 7 tables, and 6 PDF+PNG figures in {ldir}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,459 @@
+{
+  "@context": {
+    "@language": "en",
+    "@vocab": "https://schema.org/",
+    "citeAs": "cr:citeAs",
+    "column": "cr:column",
+    "conformsTo": "dct:conformsTo",
+    "cr": "http://mlcommons.org/croissant/",
+    "rai": "http://mlcommons.org/croissant/RAI/",
+    "data": {
+      "@id": "cr:data",
+      "@type": "@json"
+    },
+    "dataType": {
+      "@id": "cr:dataType",
+      "@type": "@vocab"
+    },
+    "dct": "http://purl.org/dc/terms/",
+    "equivalentProperty": "cr:equivalentProperty",
+    "examples": {
+      "@id": "cr:examples",
+      "@type": "@json"
+    },
+    "extract": "cr:extract",
+    "field": "cr:field",
+    "fileProperty": "cr:fileProperty",
+    "fileObject": "cr:fileObject",
+    "fileSet": "cr:fileSet",
+    "format": "cr:format",
+    "includes": "cr:includes",
+    "isLiveDataset": "cr:isLiveDataset",
+    "jsonPath": "cr:jsonPath",
+    "key": "cr:key",
+    "md5": "cr:md5",
+    "parentField": "cr:parentField",
+    "path": "cr:path",
+    "recordSet": "cr:recordSet",
+    "references": "cr:references",
+    "regex": "cr:regex",
+    "repeated": "cr:repeated",
+    "replace": "cr:replace",
+    "samplingRate": "cr:samplingRate",
+    "sc": "https://schema.org/",
+    "separator": "cr:separator",
+    "source": "cr:source",
+    "subField": "cr:subField",
+    "transform": "cr:transform"
+  },
+  "@type": "sc:Dataset",
+  "conformsTo": "http://mlcommons.org/croissant/1.0",
+  "name": "VeriRecover-Bench",
+  "description": "Paired multi-round test-time verification and recovery benchmark spanning 3,000 trajectories (6 models across 4 vendors x 5 real verifiable suites x 100 unique problems = 500 independent clusters). Two-tier release: Tier A (1,000 full open-weight raw trajectories from locally self-hosted qwen2.5-7b-instruct and phi-4-mini-instruct under CC-BY-4.0) and Tier B (2,000 structured closed-API evaluation-only telemetry records).",
+  "version": "1.0.0",
+  "datePublished": "2026-12-04",
+  "url": "https://github.com/ashachar/verirecover-bench",
+  "creator": {
+    "@type": "sc:Person",
+    "name": "Amir Shachar",
+    "sameAs": "https://orcid.org/0009-0006-3659-0446",
+    "affiliation": {
+      "@type": "sc:Organization",
+      "name": "Riskernel"
+    },
+    "email": "amir@riskernel.com"
+  },
+  "license": [
+    "https://creativecommons.org/licenses/by/4.0/",
+    "LICENSE_TIER_B_EVAL_ONLY.txt"
+  ],
+  "citeAs": "@article{shachar2026verirecover,\n  title={When to Repair, When to Redraw, and When to Abstain: Predictive Switching Theory, Error Laundering, and Adaptive Test-Time Recovery Under Imperfect Verifiers},\n  author={Shachar, Amir},\n  journal={Machine Learning (submitted manuscript; code and data release v1.0.0)},\n  year={2026},\n  url={https://github.com/ashachar/verirecover-bench}\n}",
+  "distribution": [
+    {
+      "@type": "cr:FileObject",
+      "@id": "tier_a_jsonl_gz",
+      "name": "verirecover_tier_a_cc_by_4.jsonl.gz",
+      "description": "Tier A Open-Weight Full Raw Multi-Round Trajectories (CC-BY-4.0, 1,000 records, zero closed-API text)",
+      "contentUrl": "verirecover_tier_a_cc_by_4.jsonl.gz",
+      "encodingFormat": "application/gzip",
+      "contentSize": "1718265 B",
+      "sha256": "4c0c893426779263ae80f8374e7c539a62df3614eca033b39b7da4a9a31de6bf"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "tier_b_jsonl_gz",
+      "name": "verirecover_tier_b_eval_only.jsonl.gz",
+      "description": "Tier B Closed-API Evaluation-Only Structured Telemetry (No-Model-Training License, 2,000 records, zero raw_text)",
+      "contentUrl": "verirecover_tier_b_eval_only.jsonl.gz",
+      "encodingFormat": "application/gzip",
+      "contentSize": "657277 B",
+      "sha256": "08e4ab4160cce6e7b6dd1cd9ccf2e5a9fd3f49064f62853ffb3baf4825470dba"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "ids_manifest_json",
+      "name": "verirecover_ids_manifest.json",
+      "description": "Public 500-problem ID, immutable SHA-256 hash, and frozen split manifest (zero copyrighted texts)",
+      "contentUrl": "verirecover_ids_manifest.json",
+      "encodingFormat": "application/json",
+      "contentSize": "214661 B",
+      "sha256": "c69b9d50e82529d623ac72133db7bd3a50e5bf306af0f18c16ff33b6f367f8a0"
+    }
+  ],
+  "recordSet": [
+    {
+      "@type": "cr:RecordSet",
+      "@id": "verirecover_tier_a_trajectories",
+      "name": "verirecover_tier_a_trajectories",
+      "description": "Tier A open-weight full raw paired multi-round trajectories (1,000 records, CC-BY-4.0) under schema verirecover_trace/v1.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/tier",
+          "name": "tier",
+          "description": "Release tier identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.tier"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/model",
+          "name": "model",
+          "description": "Generator model identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.model"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/verifier_id",
+          "name": "verifier_id",
+          "description": "External verifier identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.verifier_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/suite",
+          "name": "suite",
+          "description": "Verifiable benchmark suite name",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.suite"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/subset",
+          "name": "subset",
+          "description": "Sub-benchmark or domain slice",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.subset"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/task_id",
+          "name": "task_id",
+          "description": "Unique task identifier within suite",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.task_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/split_5050",
+          "name": "split_5050",
+          "description": "Frozen pre-registered 50/50 split (cal or test)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.split_5050"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/cv5_fold",
+          "name": "cv5_fold",
+          "description": "Frozen problem-grouped 5-fold CV index (0-4)",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.cv5_fold"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_a_trajectories/problem_sha256",
+          "name": "problem_sha256",
+          "description": "Immutable SHA-256 digest of upstream problem statement",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_a_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.problem_sha256"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "verirecover_tier_b_telemetry",
+      "name": "verirecover_tier_b_telemetry",
+      "description": "Tier B closed-API structured evaluation-only paired multi-round telemetry (2,000 records, zero raw_text) under schema verirecover_trace/v1.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/tier",
+          "name": "tier",
+          "description": "Release tier identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.tier"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/model",
+          "name": "model",
+          "description": "Generator model identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.model"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/verifier_id",
+          "name": "verifier_id",
+          "description": "External verifier identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.verifier_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/suite",
+          "name": "suite",
+          "description": "Verifiable benchmark suite name",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.suite"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/subset",
+          "name": "subset",
+          "description": "Sub-benchmark or domain slice",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.subset"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/task_id",
+          "name": "task_id",
+          "description": "Unique task identifier within suite",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.task_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/split_5050",
+          "name": "split_5050",
+          "description": "Frozen pre-registered 50/50 split (cal or test)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.split_5050"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/cv5_fold",
+          "name": "cv5_fold",
+          "description": "Frozen problem-grouped 5-fold CV index (0-4)",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.cv5_fold"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_tier_b_telemetry/problem_sha256",
+          "name": "problem_sha256",
+          "description": "Immutable SHA-256 digest of upstream problem statement",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "tier_b_jsonl_gz"
+            },
+            "extract": {
+              "jsonPath": "$.problem_sha256"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "verirecover_ids_manifest",
+      "name": "verirecover_ids_manifest",
+      "description": "Frozen 500-problem manifest with immutable problem_sha256 hashes and pre-registered split_5050/cv5_fold assignments.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_ids_manifest/suite",
+          "name": "suite",
+          "description": "Verifiable suite identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "ids_manifest_json"
+            },
+            "extract": {
+              "jsonPath": "$.records[*].suite"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_ids_manifest/task_id",
+          "name": "task_id",
+          "description": "Unique task identifier",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "ids_manifest_json"
+            },
+            "extract": {
+              "jsonPath": "$.records[*].task_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_ids_manifest/problem_sha256",
+          "name": "problem_sha256",
+          "description": "Immutable SHA-256 digest of upstream problem statement",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "ids_manifest_json"
+            },
+            "extract": {
+              "jsonPath": "$.records[*].problem_sha256"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "verirecover_ids_manifest/split_5050",
+          "name": "split_5050",
+          "description": "Frozen stratified 50/50 split (cal or test)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "ids_manifest_json"
+            },
+            "extract": {
+              "jsonPath": "$.records[*].split_5050"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
