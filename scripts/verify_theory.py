@@ -279,6 +279,77 @@ def verify_theorem_3_maurer_pontil(trials=2000, seed=20261127):
     }
 
 
+def verify_theorem_3b_betting_evalue():
+    """Verify Exact Asymmetric-Support Order-Invariant Mixture Betting E-Value Gate (Theorem 3B):
+      1. Finite-sample zero-slack Pareto safety (FWER <= delta at sharp null Delta=0 and adverse Delta<0)
+      2. Exact 100% permutation invariance under cluster reordering (< 1e-12)
+      3. Decisive K=50 activation power vs Maurer-Pontil CAL-SWITCH-EB under collapsed & repair regimes.
+    """
+    rng = np.random.default_rng(20261204)
+    lam, delta, K_cl = 2.0, 0.05, 50
+    R = 1.0 + lam
+    grid_frac = np.linspace(0.05, 0.95, 19)
+
+    def bet_ek(Ds, lo, hi):
+        X = (np.asarray(Ds, dtype=float) - lo) / (hi - lo)
+        m0 = (0.0 - lo) / (hi - lo)
+        if m0 <= 1e-12:
+            return float("inf") if np.any(X > 1e-12) else 1.0
+        vals = []
+        for lg in (grid_frac / m0):
+            terms = 1.0 + lg * (X - m0)
+            vals.append(float(np.sum(np.log(terms))) if np.all(terms > 0) else -1e18)
+        mx = max(vals)
+        if mx < -1e10:
+            return 0.0
+        return float(math.exp(mx) * sum(math.exp(v - mx) for v in vals) / len(vals))
+
+    # 1. Permutation invariance check
+    Ds_perm = rng.choice([-1.0, 0.0, lam], size=K_cl, p=[0.2, 0.3, 0.5])
+    e1 = bet_ek(Ds_perm, -1.0, lam)
+    e2 = bet_ek(rng.permutation(Ds_perm), -1.0, lam)
+    assert abs(e1 - e2) / max(e1, 1.0) < 1e-12, f"Not permutation invariant: {e1} vs {e2}"
+
+    # 2. Sharp null boundary check: binary ACCEPTED ABSTAIN vs OS-Gate at prec = lam/(1+lam) -> E[D] = 0
+    null_fp, adv_fp = 0, 0
+    n_null = 2000
+    thresh = 1.0 / delta
+    p_pos_null = 1.0 / (1.0 + lam)
+    p_pos_adv = 0.25
+    for _ in range(n_null):
+        D0 = np.where(rng.random(K_cl) < p_pos_null, lam, -1.0)
+        if bet_ek(D0, -1.0, lam) >= thresh:
+            null_fp += 1
+        Da = np.where(rng.random(K_cl) < p_pos_adv, lam, -1.0)
+        if bet_ek(Da, -1.0, lam) >= thresh:
+            adv_fp += 1
+    assert null_fp / n_null <= delta, f"Null FP exceeded delta: {null_fp / n_null}"
+    assert adv_fp / n_null <= delta * 0.25, f"Adverse FP too high: {adv_fp / n_null}"
+
+    # 3. K=50 Power comparison vs Maurer-Pontil CAL-SWITCH-EB on repair-favored regime
+    mp_fires, bet_fires = 0, 0
+    L_mp = math.log(4.0 * 7.0 / delta)
+    for _ in range(500):
+        u = rng.random(K_cl)
+        Dr = np.where(u < 0.24, 1.0, np.where(u < 0.26, -lam, 0.0))
+        rad_mp = math.sqrt(2.0 * float(Dr.var(ddof=1)) * L_mp / K_cl) + (7.0 * R * L_mp) / (3.0 * (K_cl - 1))
+        if float(Dr.mean()) - rad_mp > 0:
+            mp_fires += 1
+        if bet_ek(Dr, -lam, 1.0) >= 7.0 / delta:
+            bet_fires += 1
+    assert bet_fires > mp_fires, f"Betting failed to dominate Maurer-Pontil power: {bet_fires} vs {mp_fires}"
+
+    return {
+        "status": "VERIFIED",
+        "K_clusters": K_cl,
+        "perm_invariance_rel_err": abs(e1 - e2) / max(e1, 1.0),
+        "sharp_null_fp_rate": round(null_fp / n_null, 4),
+        "adverse_fp_rate": round(adv_fp / n_null, 4),
+        "K50_power_maurer_pontil": round(mp_fires / 500, 4),
+        "K50_power_betting_evalue": round(bet_fires / 500, 4),
+    }
+
+
 def verify_theorem_4(trials=2000, seed=20261127):
     """Verify Theorem 4 scalar drift decomposition bound with three-event union bound log(6/delta)."""
     rng = np.random.default_rng(seed)
@@ -327,6 +398,7 @@ if __name__ == "__main__":
         "proposition_1": verify_proposition_1(),
         "theorem_2_and_corollaries": verify_theorem_2_and_corollaries(),
         "theorem_3_maurer_pontil": verify_theorem_3_maurer_pontil(),
+        "theorem_3b_betting_evalue": verify_theorem_3b_betting_evalue(),
         "theorem_4": verify_theorem_4(),
     }
     print(json.dumps(out, indent=2))

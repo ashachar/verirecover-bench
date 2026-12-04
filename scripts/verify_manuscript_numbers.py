@@ -37,6 +37,14 @@ def check_macros_parity(results: dict, macros_path: Path, errors: list):
         "LndTierBDiffPP": f"{100*results['laundering_contrast_on_D']['Tier_B_ClosedAPI']['mean_diff']:+.2f}~pp",
         "LndTierADiffPP": f"{100*results['laundering_contrast_on_D']['Tier_A_OpenWeight']['mean_diff']:+.2f}~pp",
         "ZabCvTwoLodoDiffPP": f"{100*results['z_granularity_ablation']['cv5']['2.0']['CAL-SWITCH-LODO']['mean_diff']:+.2f}~pp",
+        "HalfLamOneBetZtwoU": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Bet-Z2']['utility']:+.4f}",
+        "HalfLamTwoBetZtwoU": f"{results['controller_evaluations']['half5050']['2.0']['controllers']['CAL-SWITCH-Bet-Z2']['utility']:+.4f}",
+        "HalfLamOneBetSimU": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Bet-Simul30']['utility']:+.4f}",
+        "HalfLamTwoBetSimU": f"{results['controller_evaluations']['half5050']['2.0']['controllers']['CAL-SWITCH-Bet-Simul30']['utility']:+.4f}",
+        "CodeInterPP": f"{100*results['code_only_interaction']['code_only_tierB_minus_tierA_interaction']:+.2f}~pp",
+        "CausalBcbKThreeRep": f"{100*results['followup_audits']['causal_bcb_k_study']['by_k']['k=3']['L_REP']:.2f}\\%",
+        "MathAuditQwenPrec": f"{100*results['followup_audits']['math_audit_part_a']['tier_a_clean_parser_fail_closed']['qwen2.5-7b-instruct']['verifier_precision']:.1f}\\%",
+        "MathAuditGemBoxed": str(results['followup_audits']['math_audit_part_b']['gem25_math_effmax_8192']['n_boxed']),
     }
     for k, exp in checks.items():
         got = macros.get(k)

@@ -339,6 +339,43 @@ def apply_holm(p_dict):
     return out
 
 
+_BET_GRID_FRACS = np.linspace(0.05, 0.95, 19)
+
+
+def betting_evalue_certifies(Ds, lo: float, hi: float, alpha: float) -> bool:
+    """
+    Order-invariant finite-sample mixture betting E-value test (Theorem 3B).
+    Given i.i.d. cluster means Ds bounded in [lo, hi], tests H0: E[D] <= 0.
+    Uses a uniform convex mixture over 19 fixed nonnegative test martingales
+    prod_j (1 + lam_g * (X_j - m0)) after rescaling to [0, 1].
+    100% permutation-invariant and exact (FWER <= alpha by Markov's inequality).
+    """
+    if len(Ds) == 0:
+        return False
+    rng = hi - lo
+    if rng <= 1e-12:
+        return False
+    X = (np.asarray(Ds, dtype=float) - lo) / rng
+    m0 = (0.0 - lo) / rng
+    if m0 <= 1e-12:
+        # Since Ds >= 0 a.s., E[D] = 0 iff D = 0 a.s.; any D_j > 0 rejects H0 w.p. 1.
+        return bool(np.any(X > 1e-12))
+    if m0 >= 1.0 - 1e-12:
+        return False
+    vals = []
+    for lg in (_BET_GRID_FRACS / m0):
+        terms = 1.0 + lg * (X - m0)
+        if np.all(terms > 0.0):
+            vals.append(float(np.sum(np.log(terms))))
+        else:
+            vals.append(-1e18)
+    mx = max(vals)
+    if mx < -1e10:
+        return False
+    log_E = mx + math.log(sum(math.exp(v - mx) for v in vals) / len(vals))
+    return log_E >= math.log(1.0 / alpha)
+
+
 def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0="OS-Gate", delta=0.05, m0=4.0, beta_shrink=0.10, strata=ALL_STRATA_FIXED, state_fn=coarse_state):
     """
     Uses strictly PRE-REGISTERED frozen manifest splits:
@@ -375,15 +412,22 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
     ctrl_names = (
         "CAL-SWITCH-ZeroTgt",
         "CAL-SWITCH-ZeroTgt+EB",
+        "CAL-SWITCH-ZeroTgt+Bet",
         "CAL-SWITCH-Shrink",
+        "CAL-SWITCH-Shrink-Z2",
         "CAL-SWITCH-LODO",
         "ABSTAIN-Gate-EB",
         "ABSTAIN-Gate-EB-Simul",
         "ABSTAIN-Gate-EB-Cell",
+        "ABSTAIN-Gate-Bet-Simul30",
         "CAL-SWITCH-EB",
         "CAL-SWITCH-EB-Exact26",
+        "CAL-SWITCH-EB-Tight",
+        "CAL-SWITCH-Bet-Z2",
+        "CAL-SWITCH-Bet-Simul30",
         "SPLIT-EB",
         "SPLIT-EB+REP",
+        "SPLIT-EB+REP-Cell",
     )
     res_map = {
         nm: {"y": [], "ws": [], "u": [], "cg": [], "cv": [], "tok": [], "lat": [], "acts": []}
@@ -497,12 +541,35 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     "cal_switch_eb_exact26_accepted": dom_26["ACCEPTED"],
                 }
 
-        # (B2) Per-cell (|M|=1) Corollary 3.1 ABSTAIN-Gate-EB (exact single-model deployment!)
+        # (B2) Per-cell (|M|=1): Corollary 3.1 ABSTAIN-Gate-EB, Tightened |Z|=2 Maurer-Pontil EB,
+        #      Exact Theorem 3B Betting E-Value Gates (delta/7 single-deploy & delta/210 Simul-30, plus ABSTAIN-Gate-Bet Simul-30),
+        #      and fair Per-Cell |Z|=1 SPLIT-EB+REP
         tr_by_cell = defaultdict(list)
         for i in tr_idx:
             tr_by_cell[(rows[i]["model"], rows[i]["suite"])].append(i)
+        dom_full_rep_u = defaultdict(lambda: defaultdict(list))
+        for i in tr_idx:
+            for a in SPLIT_EB_REP_GRID:
+                dom_full_rep_u[rows[i]["suite"]][a].append(utility(rows[i], a, lam))
         abst_cell = {}
+        abst_bet_30_cell = {}
+        eb_tight_cell = {}
+        bet_z2_cell = {}
+        bet_sim30_cell = {}
+        split_eb_rep_cell = {}
+        L_tight_mp = math.log(2.0 * 7.0 / delta)  # 1-sided safety over M_eff=7 binary pairs
         for (m, s), idxs in tr_by_cell.items():
+            # Fair per-cell |Z|=1 SPLIT-EB+REP (shrunk toward domain mean with m0=4.0, zero stratum context)
+            best_c_sr, best_c_srv = pi0, -1e9
+            for a in SPLIT_EB_REP_GRID:
+                cvals = [utility(rows[i], a, lam) for i in idxs]
+                dvals = dom_full_rep_u[s][a]
+                dm = float(np.mean(dvals)) if dvals else 0.0
+                cm = (len(cvals) * float(np.mean(cvals)) + m0 * dm) / (len(cvals) + m0)
+                if cm > best_c_srv:
+                    best_c_srv, best_c_sr = cm, a
+            split_eb_rep_cell[(m, s)] = best_c_sr
+
             D_c = np.array([
                 (0.0 - utility(rows[i], pi0, lam)) if state_fn(rows[i]) == "ACCEPTED" else 0.0
                 for i in idxs
@@ -512,6 +579,43 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             var_c = float(D_c.var(ddof=1)) if Kc >= 2 else 0.0
             rad_c1 = math.sqrt(2.0 * var_c * L_abst_1 / max(Kc, 1)) + (7.0 * B_abst * L_abst_1) / (3.0 * max(Kc - 1, 1))
             abst_cell[(m, s)] = "ABSTAIN" if (mu_c - rad_c1 > 0.0) else pi0
+            abst_bet_30_cell[(m, s)] = "ABSTAIN" if betting_evalue_certifies(D_c, -1.0, lam, delta / 30.0) else pi0
+
+            eb_tight_cell[(m, s)] = {}
+            bet_z2_cell[(m, s)] = {}
+            bet_sim30_cell[(m, s)] = {}
+            for st_bin in ("ACCEPTED", "REJECTED"):
+                cands_b = ACC_ACTIONS if st_bin == "ACCEPTED" else REJ_ACTIONS
+                bt, lbt = pi0, 0.0
+                bb1, mub1 = pi0, 0.0
+                bb30, mub30 = pi0, 0.0
+                for a in cands_b:
+                    if a == pi0 or (st_bin != "ACCEPTED" and a == "ABSTAIN"):
+                        continue
+                    if st_bin == "ACCEPTED" and a == "ABSTAIN":
+                        lo, hi, B_za = -1.0, lam, R
+                    elif st_bin == "ACCEPTED" and a == "SR-Gate":
+                        lo, hi, B_za = -R, R, 2.0 * R
+                    else:
+                        lo, hi, B_za = -lam, 1.0, R
+                    Db = np.array([
+                        (utility(rows[i], a, lam) - utility(rows[i], pi0, lam))
+                        if (("ACCEPTED" if rows[i]["os"]["v_pass"] else "REJECTED") == st_bin) else 0.0
+                        for i in idxs
+                    ], dtype=float)
+                    mub = float(Db.mean())
+                    vb = float(Db.var(ddof=1)) if Kc >= 2 else 0.0
+                    rad_t = math.sqrt(2.0 * vb * L_tight_mp / max(Kc, 1)) + (7.0 * B_za * L_tight_mp) / (3.0 * max(Kc - 1, 1))
+                    if mub - rad_t > lbt:
+                        lbt, bt = mub - rad_t, a
+                    if betting_evalue_certifies(Db, lo, hi, delta / 7.0) and mub > mub1:
+                        mub1, bb1 = mub, a
+                    if betting_evalue_certifies(Db, lo, hi, delta / 210.0) and mub > mub30:
+                        mub30, bb30 = mub, a
+                eb_tight_cell[(m, s)][st_bin] = bt
+                bet_z2_cell[(m, s)][st_bin] = bb1
+                bet_sim30_cell[(m, s)][st_bin] = bb30
+
             if split_mode == "half5050":
                 abstain_decisions_cal[f"cell::{m}|{s}"] = {
                     "K_cal": Kc,
@@ -519,22 +623,30 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     "sd_D_ab": round(math.sqrt(var_c), 4),
                     "lcb_single_cell": round(mu_c - rad_c1, 4),
                     "action": abst_cell[(m, s)],
+                    "action_bet_simul30": abst_bet_30_cell[(m, s)],
+                    "bet_z2_policies": dict(bet_z2_cell[(m, s)]),
+                    "bet_simul30_policies": dict(bet_sim30_cell[(m, s)]),
                 }
 
-        # (C) Precompute lookup tables for Shrink, ZeroTgt, and LODO
+        # (C) Precompute lookup tables for Shrink (|Z|=5 and |Z|=2), ZeroTgt, and LODO
         cell_st_u = defaultdict(lambda: defaultdict(list))
         dom_st_u = defaultdict(lambda: defaultdict(list))
+        cell_st_u_z2 = defaultdict(lambda: defaultdict(list))
+        dom_st_u_z2 = defaultdict(lambda: defaultdict(list))
         cell_u = defaultdict(lambda: defaultdict(list))
         mod_dom_st_u = defaultdict(lambda: defaultdict(list))
         for i in tr_idx:
             r = rows[i]
             c = (r["model"], r["suite"])
             st = state_fn(r)
+            st2 = "ACCEPTED" if r["os"]["v_pass"] else "REJECTED"
             cands = ACC_ACTIONS if st == "ACCEPTED" else REJ_ACTIONS
             for a in cands:
                 u = utility(r, a, lam)
                 cell_st_u[(c, st)][a].append(u)
                 dom_st_u[(r["suite"], st)][a].append(u)
+                cell_st_u_z2[(c, st2)][a].append(u)
+                dom_st_u_z2[(r["suite"], st2)][a].append(u)
                 mod_dom_st_u[(r["suite"], r["model"], st)][a].append(u)
                 if st != "ACCEPTED":
                     cell_u[c][a].append(u)
@@ -576,58 +688,77 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 if mv > best_zt_v:
                     best_zt_v, best_zt = mv, a
 
-            # 2. Shrink (hierarchical empirical-Bayes)
-            if st == "ACCEPTED":
-                safe_a = pi0
-            else:
-                safe_a = max(cands, key=lambda a: float(np.mean(cell_u[c][a])) if cell_u[c][a] else -1e9)
+            # 2. Shrink (hierarchical empirical-Bayes, both |Z|=5 and binary |Z|=2)
+            def _pick_shrink(st_key, c_map, d_map):
+                if st_key == "ACCEPTED":
+                    sa = pi0
+                else:
+                    sa = pi0
+                    if any(cell_u[c][a] for a in cands):
+                        sa = max(cands, key=lambda a: float(np.mean(cell_u[c][a])) if cell_u[c][a] else -1e9)
+                def _sc(a):
+                    cs = c_map[(c, st_key)][a]
+                    ds = d_map[(s, st_key)][a]
+                    gl = cell_u[c][a] if st_key != "ACCEPTED" else ds
+                    g_m = float(np.mean(gl)) if gl else 0.0
+                    d_m = float(np.mean(ds)) if ds else g_m
+                    prior = (len(ds) * d_m + m0 * g_m) / (len(ds) + m0)
+                    mu = (len(cs) * float(np.mean(cs)) + m0 * prior) / (len(cs) + m0) if cs else prior
+                    obs = cs if len(cs) >= 3 else (ds if len(ds) >= 3 else gl)
+                    sd = float(np.std(obs, ddof=1)) if len(obs) >= 2 else (0.5 * R)
+                    pen = 0.0 if a == sa else beta_shrink * sd / math.sqrt(len(cs) + 0.5 * len(ds) + 1.0)
+                    return mu - pen
+                b_a, b_v = sa, _sc(sa)
+                for a in cands:
+                    sc = _sc(a)
+                    if sc > b_v:
+                        b_v, b_a = sc, a
+                return b_a
 
-            def _shrink_sc(a):
-                cs = cell_st_u[(c, st)][a]
-                ds = dom_st_u[(s, st)][a]
-                gl = cell_u[c][a] if st != "ACCEPTED" else ds
-                g_m = float(np.mean(gl)) if gl else 0.0
-                d_m = float(np.mean(ds)) if ds else g_m
-                prior = (len(ds) * d_m + m0 * g_m) / (len(ds) + m0)
-                mu = (len(cs) * float(np.mean(cs)) + m0 * prior) / (len(cs) + m0) if cs else prior
-                obs = cs if len(cs) >= 3 else (ds if len(ds) >= 3 else gl)
-                sd = float(np.std(obs, ddof=1)) if len(obs) >= 2 else (0.5 * R)
-                pen = 0.0 if a == safe_a else beta_shrink * sd / math.sqrt(len(cs) + 0.5 * len(ds) + 1.0)
-                return mu - pen
-
-            best_sh, best_sh_v = safe_a, _shrink_sc(safe_a)
-            for a in cands:
-                sc = _shrink_sc(a)
-                if sc > best_sh_v:
-                    best_sh_v, best_sh = sc, a
+            best_sh = _pick_shrink(st, cell_st_u, dom_st_u)
+            st_bin = "ACCEPTED" if r["os"]["v_pass"] else "REJECTED"
+            best_sh_z2 = _pick_shrink(st_bin, cell_st_u_z2, dom_st_u_z2)
 
             # 3. LODO
             act_lodo = lodo_pol[(s, st)]
 
-            # 4. Certified Gates
+            # 4. Certified Gates (Maurer-Pontil + Theorem 3B Betting E-Value Gates)
             act_ab1 = abst_1_dom[s] if st == "ACCEPTED" else pi0
             act_abD = abst_D_dom[s] if st == "ACCEPTED" else pi0
             act_abC = abst_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
+            act_ab_bet30 = abst_bet_30_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
             act_ebc = eb_cons_dom[s][st]
             act_eb26 = eb_26_dom[s][st]
+            act_eb_tight = eb_tight_cell[(r["model"], s)][st_bin]
+            act_bet_z2 = bet_z2_cell[(r["model"], s)][st_bin]
+            act_bet_sim30 = bet_sim30_cell[(r["model"], s)][st_bin]
 
-            # 5. SPLIT-EB (non-conditional standalone policy choice per domain!) & post-hoc SPLIT-EB+REP
+            # 5. SPLIT-EB, SPLIT-EB+REP (domain & per-cell |Z|=1), and hybrid ZeroTgt+EB / ZeroTgt+Bet
             act_split = split_eb_dom[s]
             act_split_rep = split_eb_rep_dom[s]
+            act_split_rep_cell = split_eb_rep_cell[(r["model"], s)]
             act_zt_eb = "ABSTAIN" if (st == "ACCEPTED" and abst_cell[(r["model"], s)] == "ABSTAIN") else best_zt
+            act_zt_bet = "ABSTAIN" if (st == "ACCEPTED" and abst_bet_30_cell[(r["model"], s)] == "ABSTAIN") else best_zt
 
             pairs = [
                 ("CAL-SWITCH-ZeroTgt", best_zt, True),
                 ("CAL-SWITCH-ZeroTgt+EB", act_zt_eb, True),
+                ("CAL-SWITCH-ZeroTgt+Bet", act_zt_bet, True),
                 ("CAL-SWITCH-Shrink", best_sh, True),
+                ("CAL-SWITCH-Shrink-Z2", best_sh_z2, True),
                 ("CAL-SWITCH-LODO", act_lodo, True),
                 ("ABSTAIN-Gate-EB", act_ab1, True),
                 ("ABSTAIN-Gate-EB-Simul", act_abD, True),
                 ("ABSTAIN-Gate-EB-Cell", act_abC, True),
+                ("ABSTAIN-Gate-Bet-Simul30", act_ab_bet30, True),
                 ("CAL-SWITCH-EB", act_ebc, True),
                 ("CAL-SWITCH-EB-Exact26", act_eb26, True),
+                ("CAL-SWITCH-EB-Tight", act_eb_tight, True),
+                ("CAL-SWITCH-Bet-Z2", act_bet_z2, True),
+                ("CAL-SWITCH-Bet-Simul30", act_bet_sim30, True),
                 ("SPLIT-EB", act_split, False),
                 ("SPLIT-EB+REP", act_split_rep, False),
+                ("SPLIT-EB+REP-Cell", act_split_rep_cell, False),
             ]
             for nm, act, is_cond in pairs:
                 _, yc, ws, cg, cv, tok, lat = outcome(r, act, conditional=is_cond)
@@ -809,9 +940,25 @@ def eval_eb_bootstrap_curve(rows, lam_eb=2.0, delta=0.05, trials_eb=600, seed=20
                             (utility(r, a, lam_v) - utility(r, "OS-Gate", lam_v)) if coarse_state(r) == st else 0.0
                             for r in crs
                         ], dtype=float)
+            # Binary |Z|=2 precomputed cluster vectors for CAL-SWITCH-Bet
+            st2_u_pop, st2_sw_pop, D2_cl = {}, {}, {}
+            for st2 in ("ACCEPTED", "REJECTED"):
+                st2_rows = [r for r in crs if ("ACCEPTED" if r["os"]["v_pass"] else "REJECTED") == st2]
+                cands2 = ACC_ACTIONS if st2 == "ACCEPTED" else REJ_ACTIONS
+                st2_u_pop[st2], st2_sw_pop[st2], D2_cl[st2] = {}, {}, {}
+                for a in cands2:
+                    st2_u_pop[st2][a] = sum(utility(r, a, lam_v) for r in st2_rows) / len(crs)
+                    st2_sw_pop[st2][a] = (len(st2_rows) / len(crs)) if a != "OS-Gate" else 0.0
+                    if a != "OS-Gate":
+                        D2_cl[st2][a] = np.array([
+                            (utility(r, a, lam_v) - utility(r, "OS-Gate", lam_v))
+                            if (("ACCEPTED" if r["os"]["v_pass"] else "REJECTED") == st2) else 0.0
+                            for r in crs
+                        ], dtype=float)
             precomp[ck] = {
                 "n": len(crs), "u_pi0": u_pi0, "st_u_pop": st_u_pop, "st_sw_pop": st_sw_pop,
                 "D_cl": D_cl, "D_ab": D_cl["ACCEPTED"]["ABSTAIN"],
+                "st2_u_pop": st2_u_pop, "st2_sw_pop": st2_sw_pop, "D2_cl": D2_cl,
             }
 
         collapsed_key = ("qwen2.5-7b-instruct", "math_xfam")
@@ -819,15 +966,17 @@ def eval_eb_bootstrap_curve(rows, lam_eb=2.0, delta=0.05, trials_eb=600, seed=20
         curve = {}
         for K_cl in (20, 50, 100, 250, 500):
             bucket = {
-                nm: {"sw": [], "gain": [], "safe": 0}
+                nm: {"sw": [], "gain": [], "safe": 0, "fires": 0}
                 for nm in (
                     "full_eb_cons_collapsed", "full_eb_26_collapsed",
                     "abstain_eb_1_collapsed", "abstain_eb_30_collapsed",
+                    "bet_z2_1_collapsed", "bet_z2_30_collapsed",
+                    "abstain_bet_1_collapsed", "abstain_bet_30_collapsed",
                     "abstain_eb_1_healthy29", "abstain_eb_30_healthy29",
+                    "bet_z2_30_healthy29",
                 )
             }
             for _ in range(trials_eb):
-                # Collapsed cell
                 pc = precomp[collapsed_key]
                 idx = rng.integers(0, pc["n"], size=K_cl)
                 def _run_full(p_obj, ix, Lv):
@@ -852,41 +1001,73 @@ def eval_eb_bootstrap_curve(rows, lam_eb=2.0, delta=0.05, trials_eb=600, seed=20
                     up = p_obj["st_u_pop"]["ACCEPTED"][act] + sum(p_obj["st_u_pop"][st]["OS-Gate"] for st in ALL_STRATA_FIXED if st != "ACCEPTED")
                     return p_obj["st_sw_pop"]["ACCEPTED"][act], up - p_obj["u_pi0"]
 
+                def _run_bet_z2(p_obj, ix, alpha_v, only_abstain=False):
+                    up, sw = 0.0, 0.0
+                    for st2 in ("ACCEPTED", "REJECTED"):
+                        if only_abstain and st2 != "ACCEPTED":
+                            up += p_obj["st2_u_pop"][st2]["OS-Gate"]
+                            continue
+                        cands2 = ("ABSTAIN",) if only_abstain else (ACC_ACTIONS if st2 == "ACCEPTED" else REJ_ACTIONS)
+                        ba, bm = "OS-Gate", 0.0
+                        for a in cands2:
+                            if a == "OS-Gate" or (st2 != "ACCEPTED" and a == "ABSTAIN"):
+                                continue
+                            lo, hi = (-1.0, lam_v) if (st2 == "ACCEPTED" and a == "ABSTAIN") else ((-R, R) if st2 == "ACCEPTED" else (-lam_v, 1.0))
+                            Ds = p_obj["D2_cl"][st2][a][ix]
+                            if betting_evalue_certifies(Ds, lo, hi, alpha_v) and float(Ds.mean()) > bm:
+                                bm, ba = float(Ds.mean()), a
+                        up += p_obj["st2_u_pop"][st2][ba]
+                        sw += p_obj["st2_sw_pop"][st2][ba]
+                    return sw, up - p_obj["u_pi0"]
+
                 for key, (sw_v, g_v) in [
                     ("full_eb_cons_collapsed", _run_full(pc, idx, L_cons)),
                     ("full_eb_26_collapsed", _run_full(pc, idx, L_26)),
                     ("abstain_eb_1_collapsed", _run_ab(pc, idx, L_abst_1)),
                     ("abstain_eb_30_collapsed", _run_ab(pc, idx, L_abst_30)),
+                    ("bet_z2_1_collapsed", _run_bet_z2(pc, idx, delta / 7.0, False)),
+                    ("bet_z2_30_collapsed", _run_bet_z2(pc, idx, delta / 210.0, False)),
+                    ("abstain_bet_1_collapsed", _run_bet_z2(pc, idx, delta, True)),
+                    ("abstain_bet_30_collapsed", _run_bet_z2(pc, idx, delta / 30.0, True)),
                 ]:
                     bucket[key]["sw"].append(sw_v)
                     bucket[key]["gain"].append(g_v)
+                    if sw_v > 1e-12:
+                        bucket[key]["fires"] += 1
                     if g_v >= -1e-12:
                         bucket[key]["safe"] += 1
 
-                # Other 29 cells: check worst-case zero-slack safety across all 29 cells!
                 sw1_s, g1_s, safe1_all = 0.0, 0.0, True
                 sw30_s, g30_s, safe30_all = 0.0, 0.0, True
+                swb30_s, gb30_s, safeb30_all = 0.0, 0.0, True
                 for ok in other_keys:
                     po = precomp[ok]
                     ixo = rng.integers(0, po["n"], size=K_cl)
                     s1, g1 = _run_ab(po, ixo, L_abst_1)
                     s30, g30 = _run_ab(po, ixo, L_abst_30)
+                    sb30, gb30 = _run_bet_z2(po, ixo, delta / 210.0, False)
                     sw1_s += s1 / len(other_keys); g1_s += g1 / len(other_keys)
                     sw30_s += s30 / len(other_keys); g30_s += g30 / len(other_keys)
+                    swb30_s += sb30 / len(other_keys); gb30_s += gb30 / len(other_keys)
                     if g1 < -1e-12: safe1_all = False
                     if g30 < -1e-12: safe30_all = False
+                    if gb30 < -1e-12: safeb30_all = False
                 bucket["abstain_eb_1_healthy29"]["sw"].append(sw1_s)
                 bucket["abstain_eb_1_healthy29"]["gain"].append(g1_s)
                 if safe1_all: bucket["abstain_eb_1_healthy29"]["safe"] += 1
                 bucket["abstain_eb_30_healthy29"]["sw"].append(sw30_s)
                 bucket["abstain_eb_30_healthy29"]["gain"].append(g30_s)
                 if safe30_all: bucket["abstain_eb_30_healthy29"]["safe"] += 1
+                bucket["bet_z2_30_healthy29"]["sw"].append(swb30_s)
+                bucket["bet_z2_30_healthy29"]["gain"].append(gb30_s)
+                if safeb30_all: bucket["bet_z2_30_healthy29"]["safe"] += 1
 
             curve[str(K_cl)] = {
                 "K_independent_problems": K_cl,
                 **{
                     k: {
                         "switch_rate": round(float(np.mean(v["sw"])), 4),
+                        "trial_activation_rate": round(v["fires"] / trials_eb, 4),
                         "gain_over_OS_Gate": round(float(np.mean(v["gain"])), 4),
                         "zero_slack_safety": round(v["safe"] / trials_eb, 4),
                     }
@@ -997,6 +1178,118 @@ def eval_z_granularity_ablation(rows):
     return out
 
 
+def eval_code_interaction_and_clean_matched(rows):
+    """Exact Tier B vs Tier A interaction on Code-Only (LCB+BCB) and symmetric Clean-Matched slices."""
+    code_D = [r for r in rows if r["suite"] in ("lcb_code", "bcb_code") and not r["os"]["v_pass"] and not r["os"]["y_gold"]]
+    by_task = defaultdict(lambda: {"A": [], "B": []})
+    for r in code_D:
+        diff = outcome(r, "REP-2")[2] - outcome(r, "RED-2")[2]
+        by_task[(r["suite"], r["task_id"])]["B" if r["tier"].startswith("B_") else "A"].append(diff)
+    rng = np.random.default_rng(20261204)
+    tasks = sorted(by_task.keys())
+
+    def _int_stat(tlist):
+        bv = [x for t in tlist for x in by_task[t]["B"]]
+        av = [x for t in tlist for x in by_task[t]["A"]]
+        return float(np.mean(bv) - np.mean(av))
+
+    obs_int = _int_stat(tasks)
+    boots = [_int_stat([tasks[i] for i in rng.integers(0, len(tasks), size=len(tasks))]) for _ in range(4000)]
+    lo, hi = np.percentile(boots, [2.5, 97.5])
+    # Cluster permutation flipping tier labels only inside tasks having both tiers on D
+    both_tasks = [t for t in tasks if by_task[t]["A"] and by_task[t]["B"]]
+    perm_diffs = []
+    for _ in range(10000):
+        bv, av = [], []
+        for t in tasks:
+            if t in both_tasks and rng.random() < 0.5:
+                bv.extend(by_task[t]["A"])
+                av.extend(by_task[t]["B"])
+            else:
+                bv.extend(by_task[t]["B"])
+                av.extend(by_task[t]["A"])
+        perm_diffs.append(float(np.mean(bv) - np.mean(av)))
+    p_perm = float((1 + sum(1 for v in perm_diffs if abs(v) >= abs(obs_int) - 1e-12)) / 10001.0)
+    return {
+        "code_only_tierB_minus_tierA_interaction": round(obs_int, 4),
+        "ci95_cluster": [round(float(lo), 4), round(float(hi), 4)],
+        "p_perm_cluster": round(p_perm, 6),
+        "n_code_clusters": len(tasks),
+    }
+
+
+def eval_cor21_nonstationary_count(rows):
+    """Exact cell count out of 30 where non-stationary REP->RED strictly beats both REP-2 and RED-2."""
+    by_cell = defaultdict(list)
+    for r in rows:
+        by_cell[(r["model"], r["suite"])].append(r)
+    out = {}
+    for lam in (0.0, 1.0, 2.0):
+        wins = []
+        for c, crs in sorted(by_cell.items()):
+            u_rr = float(np.mean([utility(r, "REP->RED", lam) for r in crs]))
+            u_r2 = float(np.mean([utility(r, "REP-2", lam) for r in crs]))
+            u_d2 = float(np.mean([utility(r, "RED-2", lam) for r in crs]))
+            if u_rr > u_r2 + 1e-9 and u_rr > u_d2 + 1e-9:
+                wins.append({"cell": f"{c[0]}|{c[1]}", "REP->RED": round(u_rr, 4), "REP-2": round(u_r2, 4), "RED-2": round(u_d2, 4)})
+        out[str(lam)] = {"n_cells_strictly_dominant": len(wins), "cells": wins}
+    return out
+
+
+def eval_math_fail_closed_counterfactual(rows):
+    """Audit malformed-JSON fallback counts on math_xfam and recompute half5050 under Fail-Closed (parse fail -> v_pass=False)."""
+    import copy
+
+    def is_fb(st):
+        return bool(st and st.get("v_pass") and abs((st.get("v_conf") or -1.0) - 0.5) < 1e-6 and st.get("diag", "") == "")
+
+    fb_counts = {}
+    for m in MODEL_ORDER:
+        rs = [r for r in rows if r["suite"] == "math_xfam" and r["model"] == m]
+        os_fb = sum(1 for r in rs if is_fb(r["os"]))
+        rep_steps = [st for r in rs for st in r["rep"]]
+        red_steps = [st for r in rs for st in r["red"][:2]]
+        fb_counts[m] = {
+            "os_fb": os_fb,
+            "rep_fb": sum(1 for st in rep_steps if is_fb(st)),
+            "rep_steps": len(rep_steps),
+            "red_fb": sum(1 for st in red_steps if is_fb(st)),
+            "red_steps": len(red_steps),
+        }
+
+    fc_rows = copy.deepcopy(rows)
+    for r in fc_rows:
+        if r["suite"] != "math_xfam":
+            continue
+        for k in ("os", "sr1", "rep_then_red", "arr_fixed_point"):
+            st = r.get(k)
+            if isinstance(st, dict) and is_fb(st):
+                st["v_pass"] = False
+                st["err_class"] = "incomplete"
+                st["v_conf"] = 0.0
+        for arm in ("rep", "rv", "red"):
+            for st in r.get(arm, []):
+                if is_fb(st):
+                    st["v_pass"] = False
+                    st["err_class"] = "incomplete"
+                    st["v_conf"] = 0.0
+
+    fc_eval = {}
+    for lam in LAMBDAS:
+        erows, rmap, _ = eval_all_policies_and_controllers(fc_rows, lam=lam, split_mode="half5050")
+        fc_eval[str(lam)] = {
+            "OS-Gate": round(float(np.mean([utility(r, "OS-Gate", lam) for r in erows])), 4),
+            "REP-2": round(float(np.mean([utility(r, "REP-2", lam) for r in erows])), 4),
+            "SPLIT-EB+REP-Cell": summarize_vec(rmap["SPLIT-EB+REP-Cell"])["utility"],
+            "CAL-SWITCH-Bet-Z2": summarize_vec(rmap["CAL-SWITCH-Bet-Z2"])["utility"],
+            "CAL-SWITCH-Bet-Simul30": summarize_vec(rmap["CAL-SWITCH-Bet-Simul30"])["utility"],
+            "ABSTAIN-Gate-Bet-Simul30": summarize_vec(rmap["ABSTAIN-Gate-Bet-Simul30"])["utility"],
+            "CAL-SWITCH-Shrink-Z2": summarize_vec(rmap["CAL-SWITCH-Shrink-Z2"])["utility"],
+            "CAL-SWITCH-Shrink": summarize_vec(rmap["CAL-SWITCH-Shrink"])["utility"],
+        }
+    return {"fallback_counts": fb_counts, "half5050_fail_closed": fc_eval}
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Reproduce frozen VeriRecover-Bench confirmatory results from released Tier A/B archives or raw traces."
@@ -1102,6 +1395,9 @@ def main():
         ("Tier_B_bcb_code", [r for r in rows if r["tier"].startswith("B_") and r["suite"] == "bcb_code"]),
         ("Clean_Cells_Pooled", [r for r in rows if not ((r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam") or (r["tier"].startswith("A_") and r["suite"].startswith("pddl_")))]),
         ("Clean_Cells_Tier_B", [r for r in rows if r["tier"].startswith("B_") and not (r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam")]),
+        ("Clean_Matched_Tier_B", [r for r in rows if r["tier"].startswith("B_") and not (r["model"] == "claude-haiku-4-5" and r["suite"].startswith("pddl_")) and not (r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam")]),
+        ("Code_Only_Tier_B", [r for r in rows if r["tier"].startswith("B_") and r["suite"] in ("lcb_code", "bcb_code")]),
+        ("Code_Only_Tier_A", [r for r in rows if r["tier"].startswith("A_") and r["suite"] in ("lcb_code", "bcb_code")]),
         ("Clean_Cells_Tier_A", [r for r in rows if r["tier"].startswith("A_") and not r["suite"].startswith("pddl_")]),
         ("ALL_SUITES", rows),
     ]
@@ -1163,7 +1459,11 @@ def main():
         healthy4_results[mode] = {}
         tier_results[mode] = {}
         per_domain_eval[mode] = {}
-        global_p_ctrl = {cn: {} for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-Shrink", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell")}
+        global_p_ctrl = {cn: {} for cn in (
+            "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
+            "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
+            "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+        )}
         raw_tables = {}
 
         for lam in LAMBDAS:
@@ -1192,7 +1492,15 @@ def main():
                 "baselines": {pol: summarize_vec(base_vecs[pol]) for pol in ALL_14_BASELINES},
                 "controllers": {},
             }
-            for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26"):
+            all_ctrl_names = (
+                "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-ZeroTgt+Bet",
+                "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2", "CAL-SWITCH-LODO",
+                "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell",
+                "ABSTAIN-Gate-Bet-Simul30", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26",
+                "CAL-SWITCH-EB-Tight", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                "SPLIT-EB+REP-Cell",
+            )
+            for cn in all_ctrl_names:
                 cd = rmap[cn]
                 comp = {}
                 p_lam = {}
@@ -1207,12 +1515,17 @@ def main():
                     comp[pol]["p_holm_per_lam"] = holm_lam[pol]
                 comp["CAL-SWITCH-ZeroTgt+EB"] = cluster_paired_stats(erows, cd["u"], rmap["CAL-SWITCH-ZeroTgt+EB"]["u"])
                 comp["SPLIT-EB+REP"] = cluster_paired_stats(erows, cd["u"], rmap["SPLIT-EB+REP"]["u"])
+                comp["SPLIT-EB+REP-Cell"] = cluster_paired_stats(erows, cd["u"], rmap["SPLIT-EB+REP-Cell"]["u"])
+                comp["CAL-SWITCH-Shrink-Z2"] = cluster_paired_stats(erows, cd["u"], rmap["CAL-SWITCH-Shrink-Z2"]["u"])
                 lam_entry["controllers"][cn] = {
                     **summarize_vec(cd),
                     "action_mix": {a: round(cd["acts"].count(a) / max(len(cd["acts"]), 1), 4) for a in sorted(set(cd["acts"]))},
                     "comparisons": comp,
                 }
-            lam_entry["posthoc_baselines"] = {"SPLIT-EB+REP": summarize_vec(rmap["SPLIT-EB+REP"])}
+            lam_entry["posthoc_baselines"] = {
+                "SPLIT-EB+REP": summarize_vec(rmap["SPLIT-EB+REP"]),
+                "SPLIT-EB+REP-Cell": summarize_vec(rmap["SPLIT-EB+REP-Cell"]),
+            }
             raw_tables[str(lam)] = lam_entry
 
             # Per-domain breakdown
@@ -1221,7 +1534,7 @@ def main():
                 s_idx = [i for i, r in enumerate(erows) if r["suite"] == s]
                 per_domain_eval[mode][str(lam)][s] = {
                     "n": len(s_idx),
-                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in s_idx])), 4) for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26")},
+                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in s_idx])), 4) for cn in all_ctrl_names},
                     "SPLIT-EB+REP": round(float(np.mean([rmap["SPLIT-EB+REP"]["u"][i] for i in s_idx])), 4),
                     **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in s_idx])), 4) for pol in ALL_14_BASELINES},
                 }
@@ -1232,8 +1545,10 @@ def main():
                 raw_tables[str(lam)]["clean_cells_posthoc"] = {
                     "n_instances": len(c_idx),
                     "CAL-SWITCH-Shrink": round(float(np.mean([rmap["CAL-SWITCH-Shrink"]["u"][i] for i in c_idx])), 4),
+                    "CAL-SWITCH-Bet-Z2": round(float(np.mean([rmap["CAL-SWITCH-Bet-Z2"]["u"][i] for i in c_idx])), 4),
                     "CAL-SWITCH-ZeroTgt+EB": round(float(np.mean([rmap["CAL-SWITCH-ZeroTgt+EB"]["u"][i] for i in c_idx])), 4),
                     "SPLIT-EB+REP": round(float(np.mean([rmap["SPLIT-EB+REP"]["u"][i] for i in c_idx])), 4),
+                    "SPLIT-EB+REP-Cell": round(float(np.mean([rmap["SPLIT-EB+REP-Cell"]["u"][i] for i in c_idx])), 4),
                     "REP-2": round(float(np.mean([base_vecs["REP-2"]["u"][i] for i in c_idx])), 4),
                 }
 
@@ -1246,7 +1561,11 @@ def main():
                 "baselines": {pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in h_idx])), 4) for pol in ALL_14_BASELINES},
                 "controllers": {},
             }
-            for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-Shrink", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB"):
+            for cn in (
+                "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
+                "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
+                "CAL-SWITCH-EB", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+            ):
                 cu = [rmap[cn]["u"][i] for i in h_idx]
                 comp_h = {}
                 p_h = {}
@@ -1271,7 +1590,11 @@ def main():
                 t_idx = [i for i, r in enumerate(erows) if r["tier"].startswith(pref)]
                 tier_results[mode][str(lam)][tlabel] = {
                     "n_instances": len(t_idx),
-                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in t_idx])), 4) for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-Shrink", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Cell")},
+                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in t_idx])), 4) for cn in (
+                        "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
+                        "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
+                        "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+                    )},
                     **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in t_idx])), 4) for pol in ("OS-Ship", "OS-Gate", "SR-Gate", "REP-2", "RED-2", "RED-3", "REP->RED", "SPLIT-EB", "ARR-FixedPoint", "ABSTAIN")},
                 }
 
@@ -1330,6 +1653,26 @@ def main():
                 v = e[cn]
                 print(f"  {mode} lam={ls} {cn}: Z5={v['u_z5']:+.4f} Z2={v['u_z2']:+.4f} diff={v['mean_diff']:+.4f} p={v['p_perm_cluster']:.4f}")
 
+    # 9. Code-Only Interaction, Cor 2.1 Non-Stationary Count, Fail-Closed Math Counterfactual, and Live Follow-Up Audits
+    code_interaction = eval_code_interaction_and_clean_matched(rows)
+    cor21_nonstat = eval_cor21_nonstationary_count(rows)
+    math_fail_closed = eval_math_fail_closed_counterfactual(rows)
+    followup_audits = {}
+    root_dir = Path(args.out).resolve().parent.parent
+    causal_p = root_dir / "outputs" / "causal_bcb_k_summary.json"
+    if causal_p.exists():
+        followup_audits["causal_bcb_k_study"] = json.loads(causal_p.read_text())
+    for pk in ("a", "b"):
+        mp = root_dir / "data" / "followups" / f"math_audit_part_{pk}.json"
+        if mp.exists():
+            followup_audits[f"math_audit_part_{pk}"] = json.loads(mp.read_text())
+    print("\n=== CODE-ONLY INTERACTION & FAIL-CLOSED MATH AUDIT ===")
+    print(f"  Code interaction (Tier B - Tier A on D): {code_interaction['code_only_tierB_minus_tierA_interaction']:+.4f} CI={code_interaction['ci95_cluster']} p={code_interaction['p_perm_cluster']}")
+    for ls, c21 in cor21_nonstat.items():
+        print(f"  Cor 2.1 non-stationary REP->RED strictly dominates both REP-2 & RED-2 (lam={ls}): {c21['n_cells_strictly_dominant']}/30 cells")
+    for ls, fcv in math_fail_closed["half5050_fail_closed"].items():
+        print(f"  Fail-Closed half5050 lam={ls}: BetZ2={fcv['CAL-SWITCH-Bet-Z2']:+.4f} BetSim30={fcv['CAL-SWITCH-Bet-Simul30']:+.4f} ShrinkZ2={fcv['CAL-SWITCH-Shrink-Z2']:+.4f} SplitRepCell={fcv['SPLIT-EB+REP-Cell']:+.4f}")
+
     out = {
         "schema": "verirecover_confirmatory_results/v1",
         "integrity": {
@@ -1359,6 +1702,10 @@ def main():
         "math_xfam_verifier_transfer_ablation": math_ver_ablation,
         "loco_prediction_transparent_30cells": loco,
         "z_granularity_ablation": z_ablation,
+        "code_only_interaction": code_interaction,
+        "cor21_nonstationary_count": cor21_nonstat,
+        "math_fail_closed_counterfactual": math_fail_closed,
+        "followup_audits": followup_audits,
     }
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)

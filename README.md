@@ -45,3 +45,8 @@ verirecover-eval --tier-a release/verirecover_tier_a_cc_by_4.jsonl.gz \
 ```
 
 Full dataset documentation, pre-specified protocol freeze, and Croissant 1.0 metadata appear in [`datasheet.pdf`](datasheet.pdf), [`REGISTRATION.md`](REGISTRATION.md), and [`release/croissant.json`](release/croissant.json).
+
+## Round 3 Updates (`CAL-SWITCH-Bet` & Follow-Up Audits)
+
+- **Theorem 4 Exact Anytime/Order-Invariant Betting Gate (`CAL-SWITCH-Bet`):** Included in `scripts/analyze_confirmatory.py` and verified in `scripts/verify_theory.py` (`theorem_3b_betting_evalue`), achieving live zero-slack activation at $K_{\mathrm{cal}}=50$ under simultaneous 30-cell control ($\delta/210$).
+- **Follow-Up Audits (`data/followups/`, `outputs/causal_bcb_k_summary.json`):** Causal `k in {1, 3}` BigCodeBench study across 3 models (`600` trajectories, structured outcome fields only; `phi-4-mini-instruct` MLX excluded due to execution timeout) via `scripts/run_causal_bcb_k_study.py`, plus extended-cap math verifier audit (`scripts/run_math_parser_audit.py`).

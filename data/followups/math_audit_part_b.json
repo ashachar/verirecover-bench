@@ -1,0 +1,11 @@
+{
+  "gem25_math_effmax_8192": {
+    "model": "gemini-2.5-flash",
+    "eff_max": 8192,
+    "n_total": 100,
+    "n_boxed": 58,
+    "incomplete_rate": 0.42,
+    "y_gold_rate": 0.52,
+    "mean_completion_tokens": 6003.9
+  }
+}

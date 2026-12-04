@@ -1,0 +1,32 @@
+{
+  "tier_a_clean_parser_fail_closed": {
+    "qwen2.5-7b-instruct": {
+      "verifier": "phi-4-mini-instruct",
+      "n_total": 100,
+      "n_boxed": 81,
+      "parse_ok": 72,
+      "parse_fail": 9,
+      "parse_fail_rate": 0.1111,
+      "v_pass_count": 45,
+      "c0": 0.09,
+      "u0": 0.36,
+      "verifier_precision": 0.2,
+      "os_gate_u_lam1": -0.27,
+      "os_gate_u_lam2": -0.63
+    },
+    "phi-4-mini-instruct": {
+      "verifier": "qwen2.5-7b-instruct",
+      "n_total": 100,
+      "n_boxed": 17,
+      "parse_ok": 17,
+      "parse_fail": 0,
+      "parse_fail_rate": 0.0,
+      "v_pass_count": 6,
+      "c0": 0.01,
+      "u0": 0.05,
+      "verifier_precision": 0.1667,
+      "os_gate_u_lam1": -0.04,
+      "os_gate_u_lam2": -0.09
+    }
+  }
+}
