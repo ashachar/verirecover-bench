@@ -41,6 +41,7 @@ ACC_ACTIONS = ("OS-Gate", "SR-Gate", "ABSTAIN")
 REJ_ACTIONS = ("OS-Gate", "REP-2", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP", "ABSTAIN")
 ALL_ACTIONS = tuple(sorted(set(ACC_ACTIONS + REJ_ACTIONS)))  # 8 actions
 SPLIT_EB_GRID = ("OS-Gate", "RED-1", "RED-2", "RED-3", "SR-Gate", "ABSTAIN")  # full non-repair baseline grid
+SPLIT_EB_REP_GRID = ("OS-Gate", "SR-Gate", "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3", "REP->RED", "ABSTAIN")  # post-hoc full standalone grid incl. repair
 FIXED_BASELINES = (
     "OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate",
     "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3",
@@ -373,6 +374,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
 
     ctrl_names = (
         "CAL-SWITCH-ZeroTgt",
+        "CAL-SWITCH-ZeroTgt+EB",
         "CAL-SWITCH-Shrink",
         "CAL-SWITCH-LODO",
         "ABSTAIN-Gate-EB",
@@ -381,6 +383,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
         "CAL-SWITCH-EB",
         "CAL-SWITCH-EB-Exact26",
         "SPLIT-EB",
+        "SPLIT-EB+REP",
     )
     res_map = {
         nm: {"y": [], "ws": [], "u": [], "cg": [], "cv": [], "tok": [], "lat": [], "acts": []}
@@ -414,6 +417,19 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     best_v = eb_mu
                     best_a = a
             split_eb_dom[s] = best_a
+
+        # (A2) Post-hoc full standalone grid incl. repair (SPLIT-EB+REP, |Z|=1)
+        global_grid_rep_u = {a: float(np.mean([utility(rows[i], a, lam) for i in tr_idx])) for a in SPLIT_EB_REP_GRID}
+        split_eb_rep_dom = {}
+        for s, idxs in tr_by_suite.items():
+            best_ar, best_vr = "OS-Gate", -1e9
+            for a in SPLIT_EB_REP_GRID:
+                vals = [utility(rows[i], a, lam) for i in idxs]
+                eb_mu = (len(vals) * float(np.mean(vals)) + m0 * global_grid_rep_u[a]) / (len(vals) + m0)
+                if eb_mu > best_vr:
+                    best_vr = eb_mu
+                    best_ar = a
+            split_eb_rep_dom[s] = best_ar
 
         # (B) Fit Problem-Clustered Theorem 3 CAL-SWITCH-EB (cons & exact26) and Corollary 3.1 ABSTAIN-Gate-EB (1-dom & D-dom)
         eb_cons_dom, eb_26_dom = {}, {}
@@ -595,11 +611,14 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             act_ebc = eb_cons_dom[s][st]
             act_eb26 = eb_26_dom[s][st]
 
-            # 5. SPLIT-EB (non-conditional standalone policy choice per domain!)
+            # 5. SPLIT-EB (non-conditional standalone policy choice per domain!) & post-hoc SPLIT-EB+REP
             act_split = split_eb_dom[s]
+            act_split_rep = split_eb_rep_dom[s]
+            act_zt_eb = "ABSTAIN" if (st == "ACCEPTED" and abst_cell[(r["model"], s)] == "ABSTAIN") else best_zt
 
             pairs = [
                 ("CAL-SWITCH-ZeroTgt", best_zt, True),
+                ("CAL-SWITCH-ZeroTgt+EB", act_zt_eb, True),
                 ("CAL-SWITCH-Shrink", best_sh, True),
                 ("CAL-SWITCH-LODO", act_lodo, True),
                 ("ABSTAIN-Gate-EB", act_ab1, True),
@@ -608,6 +627,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 ("CAL-SWITCH-EB", act_ebc, True),
                 ("CAL-SWITCH-EB-Exact26", act_eb26, True),
                 ("SPLIT-EB", act_split, False),
+                ("SPLIT-EB+REP", act_split_rep, False),
             ]
             for nm, act, is_cond in pairs:
                 _, yc, ws, cg, cv, tok, lat = outcome(r, act, conditional=is_cond)
@@ -950,6 +970,8 @@ def eval_z_granularity_ablation(rows):
                 entry[cn] = {
                     "u_z5": round(float(np.mean(u5)), 4),
                     "u_z2": round(float(np.mean(u2)), 4),
+                    "acc_z2": round(float(np.mean(rmap2[cn]["y"])), 4),
+                    "ws_z2": round(float(np.mean(rmap2[cn]["ws"])), 4),
                     "c_tot_z5": round(float(np.mean(rmap5[cn]["cg"]) + np.mean(rmap5[cn]["cv"])), 3),
                     "c_tot_z2": round(float(np.mean(rmap2[cn]["cg"]) + np.mean(rmap2[cn]["cv"])), 3),
                     **st,
@@ -1078,6 +1100,9 @@ def main():
         ("Tier_B_pddl_abstract", [r for r in rows if r["tier"].startswith("B_") and r["suite"] == "pddl_abstract"]),
         ("Tier_B_lcb_code", [r for r in rows if r["tier"].startswith("B_") and r["suite"] == "lcb_code"]),
         ("Tier_B_bcb_code", [r for r in rows if r["tier"].startswith("B_") and r["suite"] == "bcb_code"]),
+        ("Clean_Cells_Pooled", [r for r in rows if not ((r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam") or (r["tier"].startswith("A_") and r["suite"].startswith("pddl_")))]),
+        ("Clean_Cells_Tier_B", [r for r in rows if r["tier"].startswith("B_") and not (r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam")]),
+        ("Clean_Cells_Tier_A", [r for r in rows if r["tier"].startswith("A_") and not r["suite"].startswith("pddl_")]),
         ("ALL_SUITES", rows),
     ]
     print("\n=== LAUNDERING CONTRAST ON D (REP-2 vs RED-2) ===")
@@ -1167,7 +1192,7 @@ def main():
                 "baselines": {pol: summarize_vec(base_vecs[pol]) for pol in ALL_14_BASELINES},
                 "controllers": {},
             }
-            for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26"):
+            for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26"):
                 cd = rmap[cn]
                 comp = {}
                 p_lam = {}
@@ -1180,11 +1205,14 @@ def main():
                 holm_lam = apply_holm(p_lam)
                 for pol in ALL_14_BASELINES:
                     comp[pol]["p_holm_per_lam"] = holm_lam[pol]
+                comp["CAL-SWITCH-ZeroTgt+EB"] = cluster_paired_stats(erows, cd["u"], rmap["CAL-SWITCH-ZeroTgt+EB"]["u"])
+                comp["SPLIT-EB+REP"] = cluster_paired_stats(erows, cd["u"], rmap["SPLIT-EB+REP"]["u"])
                 lam_entry["controllers"][cn] = {
                     **summarize_vec(cd),
                     "action_mix": {a: round(cd["acts"].count(a) / max(len(cd["acts"]), 1), 4) for a in sorted(set(cd["acts"]))},
                     "comparisons": comp,
                 }
+            lam_entry["posthoc_baselines"] = {"SPLIT-EB+REP": summarize_vec(rmap["SPLIT-EB+REP"])}
             raw_tables[str(lam)] = lam_entry
 
             # Per-domain breakdown
@@ -1193,8 +1221,20 @@ def main():
                 s_idx = [i for i, r in enumerate(erows) if r["suite"] == s]
                 per_domain_eval[mode][str(lam)][s] = {
                     "n": len(s_idx),
-                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in s_idx])), 4) for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26")},
+                    **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in s_idx])), 4) for cn in ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-Shrink", "CAL-SWITCH-LODO", "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26")},
+                    "SPLIT-EB+REP": round(float(np.mean([rmap["SPLIT-EB+REP"]["u"][i] for i in s_idx])), 4),
                     **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in s_idx])), 4) for pol in ALL_14_BASELINES},
+                }
+
+            # Post-hoc Clean-Cells slice (excl. gemini-2.5-flash|math_xfam truncation and Tier A PDDL 0/400 floor)
+            if mode == "half5050":
+                c_idx = [i for i, r in enumerate(erows) if not ((r["model"] == "gemini-2.5-flash" and r["suite"] == "math_xfam") or (r["tier"].startswith("A_") and r["suite"].startswith("pddl_")))]
+                raw_tables[str(lam)]["clean_cells_posthoc"] = {
+                    "n_instances": len(c_idx),
+                    "CAL-SWITCH-Shrink": round(float(np.mean([rmap["CAL-SWITCH-Shrink"]["u"][i] for i in c_idx])), 4),
+                    "CAL-SWITCH-ZeroTgt+EB": round(float(np.mean([rmap["CAL-SWITCH-ZeroTgt+EB"]["u"][i] for i in c_idx])), 4),
+                    "SPLIT-EB+REP": round(float(np.mean([rmap["SPLIT-EB+REP"]["u"][i] for i in c_idx])), 4),
+                    "REP-2": round(float(np.mean([base_vecs["REP-2"]["u"][i] for i in c_idx])), 4),
                 }
 
             # Healthy-4 slice (excl. pddl_abstract)

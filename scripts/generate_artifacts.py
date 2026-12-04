@@ -145,6 +145,9 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
         ("Tier_B_pddl_abstract", "TierBPddlAbst"),
         ("Tier_B_lcb_code", "TierBLcb"),
         ("Tier_B_bcb_code", "TierBBcb"),
+        ("Clean_Cells_Pooled", "CleanPooled"),
+        ("Clean_Cells_Tier_B", "CleanTierB"),
+        ("Clean_Cells_Tier_A", "CleanTierA"),
         ("ALL_SUITES", "AllSuites"),
     ]:
         if key not in lc:
@@ -182,6 +185,7 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
             e = d["controller_evaluations"][mode][lam_s]
             for cname, ctag in [
                 ("CAL-SWITCH-ZeroTgt", "Zt"),
+                ("CAL-SWITCH-ZeroTgt+EB", "ZtEb"),
                 ("CAL-SWITCH-Shrink", "Sh"),
                 ("CAL-SWITCH-LODO", "Lodo"),
                 ("ABSTAIN-Gate-EB", "AbstEb"),
@@ -212,8 +216,8 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
 
             for cname, ctag in (("CAL-SWITCH-ZeroTgt", "Zt"), ("CAL-SWITCH-Shrink", "Sh")):
                 cc = e["controllers"][cname]["comparisons"]
-                w14 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and cv["p_holm_per_lam"] < 0.05)
-                w56 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and cv["p_holm_global56"] < 0.05)
+                w14 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and "p_holm_per_lam" in cv and cv["p_holm_per_lam"] < 0.05)
+                w56 = sum(1 for cv in cc.values() if cv["mean_diff"] > 0 and "p_holm_global56" in cv and cv["p_holm_global56"] < 0.05)
                 add(f"{mtag}{ltag}{ctag}WinsLam", str(w14))
                 add(f"{mtag}{ltag}{ctag}WinsG", str(w56))
                 add(f"{mtag}{ltag}{ctag}VsBestDiff", fmt_s(cc[best_b_name]["mean_diff"]))
@@ -225,6 +229,19 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
                 add(f"{mtag}{ltag}{ctag}VsArrPh", fmt_p_math(cc["ARR-FixedPoint"]["p_holm_per_lam"]))
                 add(f"{mtag}{ltag}{ctag}VsRedThreeDiff", fmt_s(cc["RED-3"]["mean_diff"]))
                 add(f"{mtag}{ltag}{ctag}VsRedThreePh", fmt_p_math(cc["RED-3"]["p_holm_per_lam"]))
+                if "SPLIT-EB+REP" in cc:
+                    add(f"{mtag}{ltag}{ctag}VsSplitRepDiff", fmt_s(cc["SPLIT-EB+REP"]["mean_diff"]))
+                    add(f"{mtag}{ltag}{ctag}VsSplitRepP", fmt_p_math(cc["SPLIT-EB+REP"]["p_perm_cluster"]))
+            if "posthoc_baselines" in e and "SPLIT-EB+REP" in e["posthoc_baselines"]:
+                sp_rep = e["posthoc_baselines"]["SPLIT-EB+REP"]
+                add(f"{mtag}{ltag}SplitEbRepU", fmt_s(sp_rep["utility"]))
+                add(f"{mtag}{ltag}SplitEbRepCTot", f"{sp_rep['c_total']:.3f}")
+            if mode == "half5050" and "clean_cells_posthoc" in e:
+                cc_ph = e["clean_cells_posthoc"]
+                add(f"Clean{mtag}{ltag}ShU", fmt_s(cc_ph["CAL-SWITCH-Shrink"]))
+                add(f"Clean{mtag}{ltag}ZtEbU", fmt_s(cc_ph["CAL-SWITCH-ZeroTgt+EB"]))
+                add(f"Clean{mtag}{ltag}SplitRepU", fmt_s(cc_ph["SPLIT-EB+REP"]))
+                add(f"Clean{mtag}{ltag}RepTwoU", fmt_s(cc_ph["REP-2"]))
 
             h4 = d["healthy4_excl_pddl_abstract"][mode][lam_s]
             add(f"{mtag}{ltag}HFourZtU", fmt_s(h4["controllers"]["CAL-SWITCH-ZeroTgt"]["utility"]))
@@ -332,17 +349,19 @@ def write_tables(d: dict, tab_dir: Path):
     t += ["\\bottomrule", "\\end{tabular}"]
     (tab_dir / "tab_laundering.tex").write_text("\n".join(t) + "\n")
 
-    # 2. Main Frozen half5050 Table (comparing Shrink [primary within-cell] & ZeroTgt against all 14 baselines!)
+    # 2. Main Frozen half5050 Table (comparing Shrink [primary within-cell] & ZeroTgt against all 14 baselines + post-hoc comparators!)
     h = d["controller_evaluations"]["half5050"]
+    zab_h = d.get("z_granularity_ablation", {}).get("half5050", {})
     t = [
         "\\begin{tabular}{@{}lrrrrrr@{}}",
         "\\toprule",
-        "Policy / Controller & $\\lambda=0.0$ ($C_{\\text{Tot}}$) & $\\lambda=0.5$ ($C_{\\text{Tot}}$) & $\\lambda=1.0$ ($C_{\\text{Tot}}$) & $\\lambda=2.0$ ($C_{\\text{Tot}}$) & Shrink vs.\\ Base ($\\lambda{=}1$: $p_{G56}$) & Shrink vs.\\ Base ($\\lambda{=}2$: $p_{G56}$) \\\\",
+        "Policy / Controller & $\\lambda=0.0$ ($C_{\\text{Tot}}$) & $\\lambda=0.5$ ($C_{\\text{Tot}}$) & $\\lambda=1.0$ ($C_{\\text{Tot}}$) & $\\lambda=2.0$ ($C_{\\text{Tot}}$) & Shrink vs.\\ Base ($\\lambda{=}1$, 95\\% CI / $p_{G56}$) & Shrink vs.\\ Base ($\\lambda{=}2$, 95\\% CI / $p_{G56}$) \\\\",
         "\\midrule",
     ]
     ctrl_rows = [
-        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink} (within-cell EB)"),
-        ("CAL-SWITCH-ZeroTgt", "\\textbf{CAL-SWITCH-ZeroTgt} (0 tgt gold)"),
+        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink} (within-cell EB, $|\\mathcal{Z}|=5$)"),
+        ("CAL-SWITCH-ZeroTgt+EB", "\\textbf{CAL-SWITCH-ZeroTgt+EB} (Cor.\\ 3.1 gate + \\texttt{ZeroTgt})"),
+        ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt (0 tgt gold)"),
         ("ABSTAIN-Gate-EB-Cell", "\\textbf{ABSTAIN-Gate-EB} (Cor.\\ 3.1, $|\\mathcal{M}|=1$)"),
         ("ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB (Cor.\\ 3.1, dom-pool)"),
         ("CAL-SWITCH-EB", "CAL-SWITCH-EB (Thm.\\ 3, cons.\\ 40)"),
@@ -367,9 +386,32 @@ def write_tables(d: dict, tab_dir: Path):
         vals = [f"{fmt_s(h[ls]['baselines'][pol]['utility'])} ({h[ls]['baselines'][pol]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
         c1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
         c2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
-        s1 = f"{fmt_s(c1['mean_diff'])} ({fmt_p(c1['p_holm_global56'])})"
-        s2 = f"{fmt_s(c2['mean_diff'])} ({fmt_p(c2['p_holm_global56'])})"
+        ci1 = f"[{c1['ci95_cluster'][0]:+.3f}, {c1['ci95_cluster'][1]:+.3f}]"
+        ci2 = f"[{c2['ci95_cluster'][0]:+.3f}, {c2['ci95_cluster'][1]:+.3f}]"
+        s1 = f"{fmt_s(c1['mean_diff'])} {ci1} ({fmt_p(c1['p_holm_global56'])})"
+        s2 = f"{fmt_s(c2['mean_diff'])} {ci2} ({fmt_p(c2['p_holm_global56'])})"
         t.append(f"\\texttt{{{tex_escape(pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
+    # Post-hoc diagnostic comparators requested during peer review
+    if "posthoc_baselines" in h["1.0"] and "SPLIT-EB+REP" in h["1.0"]["posthoc_baselines"]:
+        t += [
+            "\\midrule",
+            "\\multicolumn{7}{@{}l}{\\emph{Post-hoc diagnostic comparators (unadjusted permutation $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
+        ]
+        vals_sp = [f"{fmt_s(h[ls]['posthoc_baselines']['SPLIT-EB+REP']['utility'])} ({h[ls]['posthoc_baselines']['SPLIT-EB+REP']['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+        cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+        sr1 = f"{fmt_s(cr1['mean_diff'])} [{cr1['ci95_cluster'][0]:+.3f}, {cr1['ci95_cluster'][1]:+.3f}] ({fmt_p(cr1['p_perm_cluster'])})"
+        sr2 = f"{fmt_s(cr2['mean_diff'])} [{cr2['ci95_cluster'][0]:+.3f}, {cr2['ci95_cluster'][1]:+.3f}] ({fmt_p(cr2['p_perm_cluster'])})"
+        t.append(f"\\texttt{{SPLIT-EB+REP}} ($|\\mathcal{{Z}}|=1$ full grid) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
+    if zab_h:
+        z1 = zab_h["1.0"]["CAL-SWITCH-Shrink"]
+        z2 = zab_h["2.0"]["CAL-SWITCH-Shrink"]
+        s_z1 = f"{fmt_s(z1['mean_diff'])} [{z1['ci95_cluster'][0]:+.3f}, {z1['ci95_cluster'][1]:+.3f}] ({fmt_p(z1['p_perm_cluster'])})"
+        s_z2 = f"{fmt_s(z2['mean_diff'])} [{z2['ci95_cluster'][0]:+.3f}, {z2['ci95_cluster'][1]:+.3f}] ({fmt_p(z2['p_perm_cluster'])})"
+        t.append(
+            f"\\texttt{{CAL-SWITCH-Shrink}} (binary $|\\mathcal{{Z}}|=2$) & -- & -- & "
+            f"{fmt_s(z1['u_z2'])} ({z1['c_tot_z2']:.2f}) & {fmt_s(z2['u_z2'])} ({z2['c_tot_z2']:.2f}) & {s_z1} & {s_z2} \\\\"
+        )
     t += ["\\bottomrule", "\\end{tabular}"]
     (tab_dir / "tab_main_half5050.tex").write_text("\n".join(t) + "\n")
 
@@ -568,13 +610,16 @@ def make_figures(d: dict, fig_dir: Path):
     ax1.bar(x - w, y_rep, width=w, label="REP-2 (diagnostic repair)", color=PAL["vermilion"], alpha=0.92)
     ax1.bar(x,     y_rv,  width=w, label="RV-2 (binary reject)", color=PAL["amber"], alpha=0.88)
     ax1.bar(x + w, y_red, width=w, label="RED-2 (memoryless redraw)", color=PAL["navy"], alpha=0.92)
-    ax1.axvline(1.5, color=PAL["slate"], ls=":", lw=1.0)
+    ax1.axvline(1.5, color=PAL["slate"], ls="--", lw=1.2)
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels, fontsize=8.0)
     ax1.set_ylabel("Error Laundering Rate on $D$ (%)")
     ax1.set_title("(a) Capability- & Archetype-Dependent Laundering")
-    ax1.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left")
-    ax1.set_ylim(0, max(y_rep + y_red + y_rv + [30]) * 1.18)
+    ymax1 = max(y_rep + y_red + y_rv + [30]) * 1.24
+    ax1.set_ylim(0, ymax1)
+    ax1.text(0.5, ymax1 * 0.94, "Model Tiers", ha="center", va="top", fontsize=7.6, style="italic", color=PAL["slate"])
+    ax1.text(4.0, ymax1 * 0.94, "Individual Suites / Subsets", ha="center", va="top", fontsize=7.6, style="italic", color=PAL["slate"])
+    ax1.legend(frameon=True, facecolor="white", framealpha=0.94, loc="upper left", bbox_to_anchor=(0.01, 0.87), fontsize=7.3)
 
     ks = [1, 2, 3]
     bcb_k = d["bcb_visible_test_ablation"]
@@ -652,9 +697,9 @@ def make_figures(d: dict, fig_dir: Path):
         "REP->RED": (-60, -8), "SR-Gate": (-20, -16), "OS-Gate": (8, -12), "ABSTAIN": (6, 4),
     }
     offs_2 = {
-        "Shrink": (7, 4), "ZeroTgt": (-10, 14), "Abst-EB (cell)": (-24, 12), "SPLIT-EB": (-44, 12),
-        "ARR-FP": (12, -2), "RED-3": (-18, 8), "RED-2": (8, -4), "REP-2": (12, 10),
-        "REP->RED": (12, -16), "SR-Gate": (-54, -18), "OS-Gate": (8, -11), "ABSTAIN": (6, 4),
+        "Shrink": (7, 4), "ZeroTgt": (-14, 15), "Abst-EB (cell)": (-24, 13), "SPLIT-EB": (-46, 12),
+        "ARR-FP": (18, -3), "RED-3": (-18, 10), "RED-2": (9, -4), "REP-2": (-46, 8),
+        "REP->RED": (18, -22), "SR-Gate": (-54, -18), "OS-Gate": (8, -11), "ABSTAIN": (6, 4),
     }
     for ax, ls, offs, ttl in [
         (axes[0], "1.0", offs_1, "(a) Frozen Test Split ($\\lambda=1.0$, $M_{\\mathrm{test}}=250$)"),

@@ -100,7 +100,7 @@ def main():
         for e in errors:
             print("  -", e)
         sys.exit(1)
-    print("PASS: 0 parity discrepancies, 0 LaTeX/font issues, main body < 25 pages!")
+    print("PASS: 0 parity discrepancies, 0 LaTeX/font issues!")
 
 
 if __name__ == "__main__":
