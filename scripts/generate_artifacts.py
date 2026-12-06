@@ -1111,8 +1111,8 @@ def make_figures(d: dict, fig_dir: Path):
     offs_1 = {
         "Shrink": (-22, 18), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-62, 14),
         "Bet (REP-2, |Z|=2)": (34, 14), "ZT+Bet": (-58, -18), "Abst-EmpBern": (-68, 2),
-        "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (28, -12), "RED-3": (-14, -20), "RED-2": (20, -4),
-        "REP-2": (30, -1), "REP->RED": (10, -34), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
+        "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (28, -12), "RED-3": (-14, -20), "RED-2": (8, -22),
+        "REP-2": (30, -1), "REP->RED": (28, -24), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
     }
     offs_2 = {
         "Shrink": (-12, 16), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-58, 14),
