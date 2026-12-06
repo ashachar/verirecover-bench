@@ -798,7 +798,7 @@ def write_tables(d: dict, tab_dir: Path):
     cnb = d.get("cv5_nadeau_bengio", {})
     if zab:
         t = [
-            "{\\setlength{\\tabcolsep}{1.2pt}",
+            "{\\fontsize{7.0}{8.4}\\selectfont\\setlength{\\tabcolsep}{3.0pt}",
             "\\begin{tabular}{@{}llrrrr@{}}",
             "\\toprule",
             "Split/$\\lambda$ & Ctrl & $|Z|{=}5$ & $|Z|{=}2$ & $\\Delta_{5-2}$ [CI / Folds] & $p$ / $p_{\\mathrm{NB}}$ \\\\",
@@ -1112,7 +1112,7 @@ def make_figures(d: dict, fig_dir: Path):
         "Shrink": (-22, 18), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-62, 14),
         "Bet (REP-2, |Z|=2)": (34, 14), "ZT+Bet": (-58, -18), "Abst-EmpBern": (-68, 2),
         "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (28, -12), "RED-3": (-14, -20), "RED-2": (20, -4),
-        "REP-2": (30, -1), "REP->RED": (24, -28), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
+        "REP-2": (30, -1), "REP->RED": (10, -34), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
     }
     offs_2 = {
         "Shrink": (-12, 16), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-58, 14),

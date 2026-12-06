@@ -16,7 +16,7 @@ Strictly follows pre-registered `REGISTRATION.md`:
     plus transparent LODO (zero target-domain gold) and math_xfam verifier-transfer ablations
   - Complete dual compute accounting: C_G, C_V, C_Tot, generator+verifier tokens, and wall-clock ms
   - Problem-clustered bootstrap 95% CIs (4,000 resamples) + paired cluster sign-flip permutation
-    tests (10,000 permutations) + per-lambda Holm-14 and global Holm-56 adjustments
+    tests (100,000 permutations) + per-lambda Holm-14 and global Holm-56 adjustments
   - Complete BigCodeBench k in {1, 2, 3} visible-test ablation, per-subset math_xfam breakdown
     (AIME 2024/2025 vs Omni-MATH), per-domain PDDL breakdown (blocksworld vs gripper), Healthy-4
     slice, Tier A vs Tier B slice, and 30-cell transparent LOCO audit.
@@ -2154,7 +2154,7 @@ def main():
                 v = e[cn]
                 print(f"  {mode} lam={ls} {cn}: Z5={v['u_z5']:+.4f} Z2={v['u_z2']:+.4f} diff={v['mean_diff']:+.4f} p={v['p_perm_cluster']:.4f}")
 
-    # 9. Code-Only Interaction, Cor 2.1 Non-Stationary Count, Fail-Closed Math Counterfactual, and Live Follow-Up Audits
+    # 9. Code-Only Interaction, Prop 2 Non-Stationary Count, Fail-Closed Math Counterfactual, and Live Follow-Up Audits
     code_interaction = eval_code_interaction_and_clean_matched(rows)
     cor21_nonstat = eval_cor21_nonstationary_count(rows)
     math_fail_closed = eval_math_fail_closed_counterfactual(rows)
@@ -2178,7 +2178,7 @@ def main():
     print("\n=== CODE-ONLY INTERACTION & FAIL-CLOSED MATH AUDIT ===")
     print(f"  Code interaction (Tier B - Tier A on D): {code_interaction['code_only_tierB_minus_tierA_interaction']:+.4f} CI={code_interaction['ci95_cluster']} p={code_interaction['p_perm_cluster']}")
     for ls, c21 in cor21_nonstat.items():
-        print(f"  Cor 2.1 non-stationary REP->RED strictly dominates both REP-2 & RED-2 (lam={ls}): {c21['n_cells_strictly_dominant']}/30 cells")
+        print(f"  Prop 2 non-stationary REP->RED strictly dominates both REP-2 & RED-2 (lam={ls}): {c21['n_cells_strictly_dominant']}/30 cells")
     for ls, fcv in math_fail_closed["half5050_fail_closed"].items():
         print(f"  Fail-Closed half5050 lam={ls}: BetZ2={fcv['CAL-SWITCH-Bet-Z2']:+.4f} BetSim30={fcv['CAL-SWITCH-Bet-Simul30']:+.4f} ShrinkZ2={fcv['CAL-SWITCH-Shrink-Z2']:+.4f} SplitRepCell={fcv['SPLIT-EB+REP-Cell']:+.4f}")
 
