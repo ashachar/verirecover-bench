@@ -433,12 +433,21 @@ def verify_theorem_3_betting_evalue():
     assert rep2_null_fp / n_null <= delta, f"REP-2 sharp null FP exceeded delta: {rep2_null_fp / n_null}"
     assert rep2_adv_fp / n_null <= delta * 0.25, f"REP-2 adverse FP too high: {rep2_adv_fp / n_null}"
 
+    # 4b. K = 1 explicit boundary check under Theorem 3 (valid for ANY K >= 1)
+    k1_null_fp = 0
+    for _ in range(n_null):
+        D_k1 = np.array([lam if rng.random() < p_pos_null else -1.0])
+        if bet_rejects(D_k1, -1.0, lam, thresh):
+            k1_null_fp += 1
+    assert k1_null_fp / n_null <= delta, f"K=1 null FP exceeded delta: {k1_null_fp / n_null}"
+
     return {
         "status": "VERIFIED",
         "K_clusters": K_cl,
         "M_eff_Z2_both_incumbents": 7,
         "M_eff_Z5_both_incumbents": 22,
         "perm_invariance_rel_err": abs(e1 - e2) / max(e1, 1.0),
+        "K1_sharp_null_fp_rate": round(k1_null_fp / n_null, 4),
         "sharp_null_fp_rate": round(null_fp / n_null, 4),
         "adverse_fp_rate": round(adv_fp / n_null, 4),
         "rep2_incumbent_null_fp_rate": round(rep2_null_fp / n_null, 4),
