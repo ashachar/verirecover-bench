@@ -349,7 +349,7 @@ _BET_GRID_FRACS = np.linspace(0.05, 0.95, 19)
 
 def betting_evalue_certifies(Ds, lo: float, hi: float, alpha: float) -> bool:
     """
-    Order-invariant finite-sample mixture betting E-value test (Theorem 4).
+    Order-invariant finite-sample mixture betting E-value test (Theorem 3).
     Given i.i.d. cluster means Ds bounded in [lo, hi], tests H0: E[D] <= 0.
     Uses 3-branch piecewise rule:
       1) u <= 0 (hi <= 0): E_K := 0 -> False
@@ -516,7 +516,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     best_ar = a
             split_eb_rep_dom[s] = best_ar
 
-        # (B) Fit Problem-Clustered Theorem 3 CAL-SWITCH-EB (cons & exact26) and Corollary 3.1 ABSTAIN-Gate-EB (1-dom & D-dom)
+        # (B) Fit Problem-Clustered Theorem 2 CAL-SWITCH-EB (cons & exact26) and Corollary 2.1 ABSTAIN-Gate-EB (1-dom & D-dom)
         eb_cons_dom, eb_26_dom = {}, {}
         abst_1_dom, abst_D_dom = {}, {}
         for s, idxs in tr_by_suite.items():
@@ -667,7 +667,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 bet_z2_cell[(m, s)][st_bin] = bb1
                 bet_sim30_cell[(m, s)][st_bin] = bb30
 
-                # General incumbent pi0_r = "REP-2" (Theorem 4 generalized; M_eff = 7 per cell -> delta/7 & delta/210)
+                # General incumbent pi0_r = "REP-2" (Theorem 3 generalized; M_eff = 7 per cell -> delta/7 & delta/210)
                 cands_r2 = ["SR-Gate", "ABSTAIN"] if st_bin == "ACCEPTED" else ["OS-Gate", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP"]
                 br1, mur1 = "REP-2", 0.0
                 br30, mur30 = "REP-2", 0.0
@@ -689,7 +689,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 bet_rep2_z2_cell[(m, s)][st_bin] = br1
                 bet_rep2_sim30_cell[(m, s)][st_bin] = br30
 
-            # Apples-to-apples |Z|=1 non-contextual Theorem 4 betting comparators (delta/210)
+            # Apples-to-apples |Z|=1 non-contextual Theorem 3 betting comparators (delta/210)
             s_osg_act, s_osg_mu = pi0, 0.0
             for a in ("SR-Gate", "REP-2", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP", "ABSTAIN"):
                 lo_s, hi_s = (-1.0, lam) if a == "ABSTAIN" else ((-R, R) if a == "SR-Gate" else (-lam, 1.0))
@@ -982,8 +982,8 @@ def eval_eb_bootstrap_curve(rows, lam_eb=2.0, delta=0.05, trials_eb=600, seed=20
     independent problems for single-model (|M|=1) deployment:
       - Organically collapsed verifier cell: qwen2.5-7b-instruct | math_xfam (real verifier precision = 12%!)
       - Other 29 cells averaged (non-collapsed healthy/moderate verifiers: verifying 0% false abstention & 100% safety!)
-    Evaluates both lam=1.0 and lam=2.0 for Corollary 3.1 ABSTAIN-Gate-EB (1-cell L1 and 30-cell simultaneous L30)
-    and Theorem 3 CAL-SWITCH-EB (conservative 40-pair and exact 26-pair).
+    Evaluates both lam=1.0 and lam=2.0 for Corollary 2.1 ABSTAIN-Gate-EB (1-cell L1 and 30-cell simultaneous L30)
+    and Theorem 2 CAL-SWITCH-EB (conservative 40-pair and exact 26-pair).
     """
     out_by_lam = {}
     for lam_v in (1.0, 2.0):
@@ -1519,6 +1519,130 @@ def eval_compute_cost_sensitivity(eval_results):
     return out
 
 
+def _p_student_t_df4(t: float) -> float:
+    """Exact analytical two-sided Student-t p-value with df=4."""
+    t_abs = abs(float(t))
+    cdf = 0.5 + (t_abs / (2.0 * math.sqrt(t_abs * t_abs + 4.0))) * (1.0 + 2.0 / (t_abs * t_abs + 4.0))
+    return max(0.0, min(1.0, 2.0 * (1.0 - cdf)))
+
+
+def eval_cv5_nadeau_bengio_and_bet_deficits(rows, delta: float = 0.05):
+    """
+    Compute deterministic Nadeau-Bengio (2003) fold-level corrected paired t-tests
+    (df=4, variance multiplier 1/5 + n_test/n_train = 0.45 for 75%-overlapping cv5 folds)
+    and exact per-cell realized test-split deficits for Theorem 3 / SPLIT-Bet+REP gates,
+    plus the qwen2.5-7b-instruct | math_xfam lam=2.0 stratum-pooling fold breakdown.
+    """
+    cv5_nb = {}
+    deficits_audit = {"half5050": {}, "cv5": {}}
+    bet_specs = [
+        ("CAL-SWITCH-Bet-Z2", "OS-Gate", True),
+        ("CAL-SWITCH-Bet-Simul30", "OS-Gate", True),
+        ("SPLIT-Bet+REP-OSG-Simul30", "OS-Gate", False),
+        ("CAL-SWITCH-Bet-REP2-Z2", "REP-2", True),
+        ("CAL-SWITCH-Bet-REP2-Simul30", "REP-2", True),
+        ("SPLIT-Bet+REP-REP2-Simul30", "REP-2", False),
+    ]
+
+    for lam in (0.0, 0.5, 1.0, 2.0):
+        ls = str(lam)
+        ev_rows, res_cv, _ = eval_all_policies_and_controllers(rows, lam=lam, split_mode="cv5")
+        folds = np.array([r["cv5_fold"] for r in ev_rows])
+        u_rep2 = np.array([utility(r, "REP-2", lam) for r in ev_rows], dtype=float)
+        u_osg = np.array([utility(r, "OS-Gate", lam) for r in ev_rows], dtype=float)
+        comps = [
+            ("Shrink_vs_REP2", np.array(res_cv["CAL-SWITCH-Shrink"]["u"], dtype=float) - u_rep2),
+            ("ShrinkZ2_vs_REP2", np.array(res_cv["CAL-SWITCH-Shrink-Z2"]["u"], dtype=float) - u_rep2),
+            ("SplitRepCell_vs_REP2", np.array(res_cv["SPLIT-EB+REP-Cell"]["u"], dtype=float) - u_rep2),
+            ("Shrink_vs_SplitRepCell", np.array(res_cv["CAL-SWITCH-Shrink"]["u"], dtype=float) - np.array(res_cv["SPLIT-EB+REP-Cell"]["u"], dtype=float)),
+            ("Shrink_vs_ShrinkZ2", np.array(res_cv["CAL-SWITCH-Shrink"]["u"], dtype=float) - np.array(res_cv["CAL-SWITCH-Shrink-Z2"]["u"], dtype=float)),
+            ("BetRep2Z2_vs_REP2", np.array(res_cv["CAL-SWITCH-Bet-REP2-Z2"]["u"], dtype=float) - u_rep2),
+            ("SplitBetRep2S30_vs_REP2", np.array(res_cv["SPLIT-Bet+REP-REP2-Simul30"]["u"], dtype=float) - u_rep2),
+            ("BetRep2S30_vs_REP2", np.array(res_cv["CAL-SWITCH-Bet-REP2-Simul30"]["u"], dtype=float) - u_rep2),
+            ("BetOsgS30_vs_OSG", np.array(res_cv["CAL-SWITCH-Bet-Simul30"]["u"], dtype=float) - u_osg),
+            ("BetOsgZ2_vs_OSG", np.array(res_cv["CAL-SWITCH-Bet-Z2"]["u"], dtype=float) - u_osg),
+        ]
+        lam_nb = {}
+        for cname, diff in comps:
+            fmeans = [float(diff[folds == f].mean()) for f in range(5)]
+            arr = np.array(fmeans, dtype=float)
+            m = float(arr.mean())
+            v = float(arr.var(ddof=1))
+            se_nb = math.sqrt((1.0 / 5.0 + 1.0 / 4.0) * v)
+            t_nb = m / se_nb if se_nb > 1e-12 else 0.0
+            p_nb = _p_student_t_df4(t_nb) if se_nb > 1e-12 else 1.0
+            lam_nb[cname] = {
+                "pooled_diff": round(float(diff.mean()), 4),
+                "fold_means": [round(x, 4) for x in fmeans],
+                "n_pos_folds": sum(1 for x in fmeans if x > 1e-12),
+                "n_neg_folds": sum(1 for x in fmeans if x < -1e-12),
+                "t_nb": round(t_nb, 3),
+                "p_nb": round(p_nb, 4),
+            }
+        cv5_nb[ls] = lam_nb
+
+        # Per-cell realized deficit checks across both splits
+        ev_half, res_half, _ = eval_all_policies_and_controllers(rows, lam=lam, split_mode="half5050")
+        for sname, e_rows, r_map in (("half5050", ev_half, res_half), ("cv5", ev_rows, res_cv)):
+            s_out = {}
+            by_cell_full = defaultdict(list)
+            for rr in rows:
+                by_cell_full[(rr["model"], rr["suite"])].append(rr)
+            by_cell_eval = defaultdict(list)
+            for k_idx, rr in enumerate(e_rows):
+                by_cell_eval[(rr["model"], rr["suite"])].append(k_idx)
+            for nm, inc_nm, is_cond in bet_specs:
+                defs = []
+                for (m_c, s_c), k_idxs in sorted(by_cell_eval.items()):
+                    diffs_c = [r_map[nm]["u"][k] - utility(e_rows[k], inc_nm, lam) for k in k_idxs]
+                    d_mean = float(np.mean(diffs_c))
+                    if d_mean < -1e-12:
+                        acts = sorted({r_map[nm]["acts"][k] for k in k_idxs if r_map[nm]["acts"][k] != inc_nm})
+                        full_rs = by_cell_full[(m_c, s_c)]
+                        full_diff = float(np.mean([
+                            utility(rr, acts[0], lam, conditional=is_cond) - utility(rr, inc_nm, lam)
+                            for rr in full_rs
+                        ])) if len(acts) == 1 else None
+                        rec_d = {
+                            "model": m_c,
+                            "suite": s_c,
+                            "pooled_diff": round(d_mean, 4),
+                            "switched_actions": acts,
+                            "full_N100_cell_mean_diff": round(full_diff, 4) if full_diff is not None else None,
+                        }
+                        if sname == "cv5":
+                            rec_d["fold_diffs"] = [
+                                round(float(np.mean([r_map[nm]["u"][k] - utility(e_rows[k], inc_nm, lam) for k in k_idxs if e_rows[k]["cv5_fold"] == f])), 4)
+                                for f in range(5)
+                            ]
+                        defs.append(rec_d)
+                s_out[nm] = {"n_deficits": len(defs), "deficits": defs}
+            deficits_audit[sname][ls] = s_out
+
+    # Per-fold pooling mechanism on collapsed qwen2.5-7b-instruct | math_xfam at lam=2.0
+    q_rows = [r for r in rows if r["model"] == "qwen2.5-7b-instruct" and r["suite"] == "math_xfam"]
+    q_folds = []
+    for f in range(5):
+        tr = [r for r in q_rows if r["cv5_fold"] != f]
+        ds_pool = np.array([utility(r, "ABSTAIN", 2.0) - utility(r, "REP-2", 2.0) for r in tr], dtype=float)
+        ds_acc = np.array([(utility(r, "ABSTAIN", 2.0, True) - utility(r, "REP-2", 2.0, True)) if r["os"]["v_pass"] else 0.0 for r in tr], dtype=float)
+        ds_rej = np.array([(utility(r, "ABSTAIN", 2.0, True) - utility(r, "REP-2", 2.0, True)) if not r["os"]["v_pass"] else 0.0 for r in tr], dtype=float)
+        q_folds.append({
+            "fold": f,
+            "K_cal": len(tr),
+            "pooled_mean": round(float(ds_pool.mean()), 4),
+            "pooled_cert_210": bool(betting_evalue_certifies(ds_pool, -1.0, 2.0, delta / 210.0)),
+            "accepted_mean": round(float(ds_acc.mean()), 4),
+            "accepted_cert_210": bool(betting_evalue_certifies(ds_acc, -1.0, 2.0, delta / 210.0)),
+            "accepted_cert_7": bool(betting_evalue_certifies(ds_acc, -1.0, 2.0, delta / 7.0)),
+            "rejected_mean": round(float(ds_rej.mean()), 4),
+            "rejected_cert_210": bool(betting_evalue_certifies(ds_rej, -1.0, 2.0, delta / 210.0)),
+            "rejected_cert_7": bool(betting_evalue_certifies(ds_rej, -1.0, 2.0, delta / 7.0)),
+        })
+    deficits_audit["qwen_math_lam2_pooling_folds"] = q_folds
+    return cv5_nb, deficits_audit
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Reproduce frozen VeriRecover-Bench confirmatory results from released Tier A/B archives or raw traces."
@@ -1527,6 +1651,7 @@ def main():
     ap.add_argument("--tier-a", default=None, help="Optional explicit path to verirecover_tier_a_cc_by_4.jsonl.gz")
     ap.add_argument("--tier-b", default=None, help="Optional explicit path to verirecover_tier_b_eval_only.jsonl.gz")
     ap.add_argument("--out", default="outputs/confirmatory_results.json", help="Output JSON path (default: outputs/confirmatory_results.json)")
+    ap.add_argument("--append-cv5-nb", action="store_true", help="Compute and inject deterministic cv5_nadeau_bengio and bet_realized_deficits_audit into existing --out JSON without re-sampling Monte Carlo draws")
     args = ap.parse_args()
 
     rows, api_err_skipped, missing_ygold = load_traces(
@@ -1534,6 +1659,15 @@ def main():
         tier_a=Path(args.tier_a) if args.tier_a else None,
         tier_b=Path(args.tier_b) if args.tier_b else None,
     )
+    if args.append_cv5_nb:
+        out_p = Path(args.out)
+        obj = json.loads(out_p.read_text())
+        cv5_nb, deficits_audit = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
+        obj["cv5_nadeau_bengio"] = cv5_nb
+        obj["bet_realized_deficits_audit"] = deficits_audit
+        out_p.write_text(json.dumps(obj, indent=2))
+        print(f"Injected cv5_nadeau_bengio and bet_realized_deficits_audit -> {out_p}")
+        return
     unique_probs = sorted({(r["suite"], r["task_id"]) for r in rows})
     models_present = sorted({r["model"] for r in rows}, key=lambda x: MODEL_ORDER.index(x))
     suites_present = sorted({r["suite"] for r in rows}, key=lambda x: SUITE_ORDER.index(x))
@@ -1935,6 +2069,7 @@ def main():
     math_parse_audit = eval_math_parse_error_audit(rows)
     shrink_sens = eval_shrink_hyperparam_sensitivity(rows)
     compute_sens = eval_compute_cost_sensitivity(eval_results)
+    cv5_nb, deficits_audit = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
     followup_audits = {}
     root_dir = Path(args.out).resolve().parent.parent
     causal_p = root_dir / "outputs" / "causal_bcb_k_summary.json"
@@ -1990,6 +2125,8 @@ def main():
         "math_parse_error_audit": math_parse_audit,
         "shrink_hyperparam_sensitivity": shrink_sens,
         "compute_cost_sensitivity": compute_sens,
+        "cv5_nadeau_bengio": cv5_nb,
+        "bet_realized_deficits_audit": deficits_audit,
         "followup_audits": followup_audits,
     }
     out_p = Path(args.out)

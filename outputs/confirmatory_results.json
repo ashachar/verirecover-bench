@@ -88171,5 +88171,919 @@
         "mean_completion_tokens": 6003.9
       }
     }
+  },
+  "cv5_nadeau_bengio": {
+    "0.0": {
+      "Shrink_vs_REP2": {
+        "pooled_diff": 0.0143,
+        "fold_means": [
+          0.0116,
+          0.0083,
+          0.01,
+          0.02,
+          0.0219
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 3.475,
+        "p_nb": 0.0255
+      },
+      "ShrinkZ2_vs_REP2": {
+        "pooled_diff": 0.015,
+        "fold_means": [
+          0.0132,
+          0.0033,
+          0.015,
+          0.025,
+          0.0185
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 2.821,
+        "p_nb": 0.0478
+      },
+      "SplitRepCell_vs_REP2": {
+        "pooled_diff": 0.0073,
+        "fold_means": [
+          0.005,
+          0.0067,
+          0.005,
+          0.0067,
+          0.0135
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 3.11,
+        "p_nb": 0.0359
+      },
+      "Shrink_vs_SplitRepCell": {
+        "pooled_diff": 0.007,
+        "fold_means": [
+          0.0066,
+          0.0017,
+          0.005,
+          0.0133,
+          0.0084
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 2.416,
+        "p_nb": 0.0731
+      },
+      "Shrink_vs_ShrinkZ2": {
+        "pooled_diff": -0.0007,
+        "fold_means": [
+          -0.0017,
+          0.005,
+          -0.005,
+          -0.005,
+          0.0034
+        ],
+        "n_pos_folds": 2,
+        "n_neg_folds": 3,
+        "t_nb": -0.21,
+        "p_nb": 0.8439
+      },
+      "BetRep2Z2_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "SplitBetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetOsgS30_vs_OSG": {
+        "pooled_diff": 0.1453,
+        "fold_means": [
+          0.1551,
+          0.145,
+          0.125,
+          0.1417,
+          0.1599
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 15.975,
+        "p_nb": 0.0001
+      },
+      "BetOsgZ2_vs_OSG": {
+        "pooled_diff": 0.1453,
+        "fold_means": [
+          0.1551,
+          0.145,
+          0.125,
+          0.1417,
+          0.1599
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 15.975,
+        "p_nb": 0.0001
+      }
+    },
+    "0.5": {
+      "Shrink_vs_REP2": {
+        "pooled_diff": 0.0097,
+        "fold_means": [
+          0.0165,
+          0.0042,
+          0.0083,
+          0.0158,
+          0.0034
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 2.298,
+        "p_nb": 0.0831
+      },
+      "ShrinkZ2_vs_REP2": {
+        "pooled_diff": 0.0078,
+        "fold_means": [
+          0.0173,
+          0.005,
+          0.0058,
+          0.0117,
+          -0.0008
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 1.677,
+        "p_nb": 0.1688
+      },
+      "SplitRepCell_vs_REP2": {
+        "pooled_diff": 0.0062,
+        "fold_means": [
+          0.0033,
+          0.0108,
+          0.0,
+          0.0108,
+          0.0059
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 0,
+        "t_nb": 1.941,
+        "p_nb": 0.1242
+      },
+      "Shrink_vs_SplitRepCell": {
+        "pooled_diff": 0.0035,
+        "fold_means": [
+          0.0132,
+          -0.0067,
+          0.0083,
+          0.005,
+          -0.0025
+        ],
+        "n_pos_folds": 3,
+        "n_neg_folds": 2,
+        "t_nb": 0.642,
+        "p_nb": 0.5558
+      },
+      "Shrink_vs_ShrinkZ2": {
+        "pooled_diff": 0.0018,
+        "fold_means": [
+          -0.0008,
+          -0.0008,
+          0.0025,
+          0.0042,
+          0.0042
+        ],
+        "n_pos_folds": 3,
+        "n_neg_folds": 2,
+        "t_nb": 1.084,
+        "p_nb": 0.3394
+      },
+      "BetRep2Z2_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "SplitBetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetOsgS30_vs_OSG": {
+        "pooled_diff": 0.073,
+        "fold_means": [
+          0.0809,
+          0.0792,
+          0.0683,
+          0.0758,
+          0.0606
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 12.926,
+        "p_nb": 0.0002
+      },
+      "BetOsgZ2_vs_OSG": {
+        "pooled_diff": 0.086,
+        "fold_means": [
+          0.0899,
+          0.0975,
+          0.08,
+          0.0925,
+          0.0699
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 11.622,
+        "p_nb": 0.0003
+      }
+    },
+    "1.0": {
+      "Shrink_vs_REP2": {
+        "pooled_diff": 0.0177,
+        "fold_means": [
+          0.038,
+          -0.005,
+          0.0167,
+          0.025,
+          0.0135
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 1.663,
+        "p_nb": 0.1717
+      },
+      "ShrinkZ2_vs_REP2": {
+        "pooled_diff": 0.013,
+        "fold_means": [
+          0.0347,
+          -0.0033,
+          0.01,
+          0.0183,
+          0.0051
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 1.334,
+        "p_nb": 0.253
+      },
+      "SplitRepCell_vs_REP2": {
+        "pooled_diff": 0.007,
+        "fold_means": [
+          0.0182,
+          0.0,
+          0.0067,
+          0.0167,
+          -0.0067
+        ],
+        "n_pos_folds": 3,
+        "n_neg_folds": 1,
+        "t_nb": 0.971,
+        "p_nb": 0.3866
+      },
+      "Shrink_vs_SplitRepCell": {
+        "pooled_diff": 0.0107,
+        "fold_means": [
+          0.0198,
+          -0.005,
+          0.01,
+          0.0083,
+          0.0202
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 1.541,
+        "p_nb": 0.1981
+      },
+      "Shrink_vs_ShrinkZ2": {
+        "pooled_diff": 0.0047,
+        "fold_means": [
+          0.0033,
+          -0.0017,
+          0.0067,
+          0.0067,
+          0.0084
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 1.742,
+        "p_nb": 0.1564
+      },
+      "BetRep2Z2_vs_REP2": {
+        "pooled_diff": 0.0003,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0017,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 1,
+        "n_neg_folds": 0,
+        "t_nb": 0.667,
+        "p_nb": 0.5415
+      },
+      "SplitBetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 0,
+        "n_neg_folds": 0,
+        "t_nb": 0.0,
+        "p_nb": 1.0
+      },
+      "BetOsgS30_vs_OSG": {
+        "pooled_diff": 0.0597,
+        "fold_means": [
+          0.0644,
+          0.06,
+          0.055,
+          0.0683,
+          0.0505
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 12.482,
+        "p_nb": 0.0002
+      },
+      "BetOsgZ2_vs_OSG": {
+        "pooled_diff": 0.063,
+        "fold_means": [
+          0.0726,
+          0.06,
+          0.055,
+          0.0733,
+          0.0539
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 9.958,
+        "p_nb": 0.0006
+      }
+    },
+    "2.0": {
+      "Shrink_vs_REP2": {
+        "pooled_diff": 0.0457,
+        "fold_means": [
+          0.0693,
+          0.015,
+          0.055,
+          0.0633,
+          0.0253
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 2.824,
+        "p_nb": 0.0476
+      },
+      "ShrinkZ2_vs_REP2": {
+        "pooled_diff": 0.046,
+        "fold_means": [
+          0.0809,
+          0.03,
+          0.0483,
+          0.0567,
+          0.0135
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 2.657,
+        "p_nb": 0.0566
+      },
+      "SplitRepCell_vs_REP2": {
+        "pooled_diff": 0.04,
+        "fold_means": [
+          0.0644,
+          0.025,
+          0.05,
+          0.0617,
+          -0.0017
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 2.126,
+        "p_nb": 0.1006
+      },
+      "Shrink_vs_SplitRepCell": {
+        "pooled_diff": 0.0057,
+        "fold_means": [
+          0.005,
+          -0.01,
+          0.005,
+          0.0017,
+          0.0269
+        ],
+        "n_pos_folds": 4,
+        "n_neg_folds": 1,
+        "t_nb": 0.637,
+        "p_nb": 0.5589
+      },
+      "Shrink_vs_ShrinkZ2": {
+        "pooled_diff": -0.0003,
+        "fold_means": [
+          -0.0116,
+          -0.015,
+          0.0067,
+          0.0067,
+          0.0118
+        ],
+        "n_pos_folds": 3,
+        "n_neg_folds": 2,
+        "t_nb": -0.035,
+        "p_nb": 0.9735
+      },
+      "BetRep2Z2_vs_REP2": {
+        "pooled_diff": 0.0187,
+        "fold_means": [
+          0.0165,
+          0.0133,
+          0.0217,
+          0.0217,
+          0.0202
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 7.613,
+        "p_nb": 0.0016
+      },
+      "SplitBetRep2S30_vs_REP2": {
+        "pooled_diff": 0.0187,
+        "fold_means": [
+          0.0165,
+          0.0133,
+          0.0217,
+          0.0217,
+          0.0202
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 7.613,
+        "p_nb": 0.0016
+      },
+      "BetRep2S30_vs_REP2": {
+        "pooled_diff": 0.001,
+        "fold_means": [
+          0.0,
+          0.0,
+          0.005,
+          0.0,
+          0.0
+        ],
+        "n_pos_folds": 1,
+        "n_neg_folds": 0,
+        "t_nb": 0.667,
+        "p_nb": 0.5415
+      },
+      "BetOsgS30_vs_OSG": {
+        "pooled_diff": 0.0367,
+        "fold_means": [
+          0.0396,
+          0.04,
+          0.0317,
+          0.0283,
+          0.0438
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 8.521,
+        "p_nb": 0.001
+      },
+      "BetOsgZ2_vs_OSG": {
+        "pooled_diff": 0.0667,
+        "fold_means": [
+          0.0693,
+          0.065,
+          0.0683,
+          0.0767,
+          0.0539
+        ],
+        "n_pos_folds": 5,
+        "n_neg_folds": 0,
+        "t_nb": 11.954,
+        "p_nb": 0.0003
+      }
+    }
+  },
+  "bet_realized_deficits_audit": {
+    "half5050": {
+      "0.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "0.5": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "1.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "2.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      }
+    },
+    "cv5": {
+      "0.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "0.5": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 1,
+          "deficits": [
+            {
+              "model": "gemini-2.5-flash",
+              "suite": "bcb_code",
+              "pooled_diff": -0.005,
+              "switched_actions": [
+                "REP->RED"
+              ],
+              "full_N100_cell_mean_diff": 0.085,
+              "fold_diffs": [
+                0.0,
+                0.0,
+                -0.025,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 1,
+          "deficits": [
+            {
+              "model": "gemini-3.1-flash-lite",
+              "suite": "math_xfam",
+              "pooled_diff": -0.005,
+              "switched_actions": [
+                "REP-2"
+              ],
+              "full_N100_cell_mean_diff": 0.11,
+              "fold_diffs": [
+                0.0,
+                0.0,
+                0.0,
+                -0.025,
+                0.0
+              ]
+            }
+          ]
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 1,
+          "deficits": [
+            {
+              "model": "gemini-3.1-flash-lite",
+              "suite": "math_xfam",
+              "pooled_diff": -0.005,
+              "switched_actions": [
+                "REP-2"
+              ],
+              "full_N100_cell_mean_diff": 0.11,
+              "fold_diffs": [
+                0.0,
+                0.0,
+                0.0,
+                -0.025,
+                0.0
+              ]
+            }
+          ]
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "1.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      },
+      "2.0": {
+        "CAL-SWITCH-Bet-Z2": {
+          "n_deficits": 1,
+          "deficits": [
+            {
+              "model": "gemini-3.1-flash-lite",
+              "suite": "pddl_abstract",
+              "pooled_diff": -0.02,
+              "switched_actions": [
+                "RED-2"
+              ],
+              "full_N100_cell_mean_diff": 0.18,
+              "fold_diffs": [
+                0.0,
+                -0.1,
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        },
+        "CAL-SWITCH-Bet-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-OSG-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Z2": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "CAL-SWITCH-Bet-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        },
+        "SPLIT-Bet+REP-REP2-Simul30": {
+          "n_deficits": 0,
+          "deficits": []
+        }
+      }
+    },
+    "qwen_math_lam2_pooling_folds": [
+      {
+        "fold": 0,
+        "K_cal": 80,
+        "pooled_mean": 0.575,
+        "pooled_cert_210": true,
+        "accepted_mean": 0.3375,
+        "accepted_cert_210": false,
+        "accepted_cert_7": true,
+        "rejected_mean": 0.2375,
+        "rejected_cert_210": false,
+        "rejected_cert_7": true
+      },
+      {
+        "fold": 1,
+        "K_cal": 80,
+        "pooled_mean": 0.6,
+        "pooled_cert_210": true,
+        "accepted_mean": 0.3375,
+        "accepted_cert_210": false,
+        "accepted_cert_7": true,
+        "rejected_mean": 0.2625,
+        "rejected_cert_210": false,
+        "rejected_cert_7": true
+      },
+      {
+        "fold": 2,
+        "K_cal": 80,
+        "pooled_mean": 0.5375,
+        "pooled_cert_210": true,
+        "accepted_mean": 0.2875,
+        "accepted_cert_210": false,
+        "accepted_cert_7": true,
+        "rejected_mean": 0.25,
+        "rejected_cert_210": true,
+        "rejected_cert_7": true
+      },
+      {
+        "fold": 3,
+        "K_cal": 80,
+        "pooled_mean": 0.5375,
+        "pooled_cert_210": true,
+        "accepted_mean": 0.35,
+        "accepted_cert_210": false,
+        "accepted_cert_7": true,
+        "rejected_mean": 0.1875,
+        "rejected_cert_210": false,
+        "rejected_cert_7": true
+      },
+      {
+        "fold": 4,
+        "K_cal": 80,
+        "pooled_mean": 0.55,
+        "pooled_cert_210": true,
+        "accepted_mean": 0.3375,
+        "accepted_cert_210": false,
+        "accepted_cert_7": true,
+        "rejected_mean": 0.2125,
+        "rejected_cert_210": false,
+        "rejected_cert_7": true
+      }
+    ]
   }
 }

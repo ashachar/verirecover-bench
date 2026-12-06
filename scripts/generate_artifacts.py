@@ -454,6 +454,30 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, ext
         add("MathAuditGemAccPct", f"{100*mb['y_gold_rate']:.0f}\\%")
         add("MathAuditGemTok", f"{mb['mean_completion_tokens']:,.0f}")
 
+    cnb = d.get("cv5_nadeau_bengio", {})
+    if cnb:
+        pair_tags = {
+            "Shrink_vs_REP2": "ShVsRepTwo",
+            "ShrinkZ2_vs_REP2": "ShZtwoVsRepTwo",
+            "SplitRepCell_vs_REP2": "SplitRepCellVsRepTwo",
+            "Shrink_vs_SplitRepCell": "ShVsSplitRepCell",
+            "Shrink_vs_ShrinkZ2": "ShVsShZtwo",
+            "BetRep2Z2_vs_REP2": "BetRepZtwoVsRepTwo",
+            "SplitBetRep2S30_vs_REP2": "SplitBetRepSimVsRepTwo",
+            "BetRep2S30_vs_REP2": "BetRepSimVsRepTwo",
+            "BetOsgS30_vs_OSG": "BetSimVsOsg",
+            "BetOsgZ2_vs_OSG": "BetZtwoVsOsg",
+        }
+        for ls_nb, ltag_nb in (("0.0", "LamZero"), ("0.5", "LamHalf"), ("1.0", "LamOne"), ("2.0", "LamTwo")):
+            for pk, ptag in pair_tags.items():
+                if pk in cnb.get(ls_nb, {}):
+                    pv = cnb[ls_nb][pk]
+                    add(f"CvNb{ltag_nb}{ptag}Diff", fmt_s(pv["pooled_diff"]))
+                    add(f"CvNb{ltag_nb}{ptag}T", f"{pv['t_nb']:+.3f}")
+                    add(f"CvNb{ltag_nb}{ptag}P", fmt_p_math(pv["p_nb"]))
+                    add(f"CvNb{ltag_nb}{ptag}PRaw", f"{pv['p_nb']:.4f}")
+                    add(f"CvNb{ltag_nb}{ptag}PosFolds", str(pv["n_pos_folds"]))
+
     out_path.write_text("\n".join(lines) + "\n")
 
 
@@ -484,7 +508,7 @@ def write_tables(d: dict, tab_dir: Path):
         ("ALL_SUITES", "\\textbf{All 5 Suites Pooled (6 Models)}"),
     ]
     t = [
-        "{\\setlength{\\tabcolsep}{2.4pt}",
+        "{\\setlength{\\tabcolsep}{2.0pt}",
         "\\begin{tabular}{@{}lrrrrrrrrr@{}}",
         "\\toprule",
         "Suite / Slice & $n_D$ & Cl. & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ & $L_{\\text{RV}|D}$ & Diff [95\\% CI] & $p$ & FDR$_{\\text{REP}}$ & FDR$_{\\text{RED}}$ \\\\",
@@ -540,7 +564,7 @@ def write_tables(d: dict, tab_dir: Path):
             ("CAL-SWITCH-ZeroTgt+Bet", "ZeroTgt+Bet"),
             ("CAL-SWITCH-ZeroTgt+EB", "ZeroTgt+EmpBern"),
             ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt"),
-            ("ABSTAIN-Gate-Bet-Simul30", "Abst-Gate-Bet(S30)"),
+            ("ABSTAIN-Gate-Bet-Simul30", "Abst-Bet(S30)"),
             ("ABSTAIN-Gate-EmpBern-Simul30", "Abst-EmpBern(S30)"),
             ("ABSTAIN-Gate-EB-Cell", "Abst-EmpBern($M_1$)"),
             ("CAL-SWITCH-EB-Tight", "CAL-SWITCH-EmpBern($Z_2$)"),
@@ -611,10 +635,10 @@ def write_tables(d: dict, tab_dir: Path):
     tr_half = d["tier_a_vs_tier_b_evaluations"]["half5050"]
     c8 = ("CAL-SWITCH-Shrink", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-ZeroTgt+Bet", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-2", "REP-2")
     t = [
-        "{\\setlength{\\tabcolsep}{2.2pt}",
+        "{\\setlength{\\tabcolsep}{1.8pt}",
         "\\begin{tabular}{@{}lrrrrrrrr@{}}",
         "\\toprule",
-        "Slice & Shrink & Bet($Z_2$) & ZT+Bet & Abst-EB & SPLIT & ARR-FP & RED-2 & REP-2 \\\\",
+        "Slice & Shrink & Bet($Z_2$) & ZT+Bet & Abst-EmpBern & SPLIT & ARR-FP & RED-2 & REP-2 \\\\",
     ]
     for lidx, (ls, lhdr) in enumerate((("1.0", "$\\lambda=1.0$"), ("2.0", "$\\lambda=2.0$"))):
         t.append("\\midrule")
@@ -691,11 +715,11 @@ def write_tables(d: dict, tab_dir: Path):
         "CAL-SWITCH-Bet-REP2-Z2": "CAL-SWITCH-Bet (REP2, Z2)",
         "CAL-SWITCH-Bet-REP2-Simul30": "CAL-SWITCH-Bet (REP2, S30)",
         "SPLIT-Bet+REP-REP2-Simul30": "SPLIT-Bet+REP (REP2, S30)",
-        "CAL-SWITCH-ZeroTgt+EB": "CAL-SWITCH-ZeroTgt+EmpB",
-        "ABSTAIN-Gate-Bet-Simul30": "ABSTAIN-Gate-Bet (S30)",
-        "ABSTAIN-Gate-EmpBern-Simul30": "ABSTAIN-Gate-EmpB (S30)",
-        "ABSTAIN-Gate-EB-Cell": "ABSTAIN-Gate-EmpB (Cell)",
-        "SPLIT-EB+REP-Cell": "SPLIT-EmpB+REP (Cell)",
+        "CAL-SWITCH-ZeroTgt+EB": "CAL-SWITCH-ZeroTgt+EmpBern",
+        "ABSTAIN-Gate-Bet-Simul30": "Abst-Bet (S30)",
+        "ABSTAIN-Gate-EmpBern-Simul30": "Abst-EmpBern (S30)",
+        "ABSTAIN-Gate-EB-Cell": "Abst-EmpBern (M1)",
+        "SPLIT-EB+REP-Cell": "SPLIT-EmpB.+REP (Cell)",
         "SPLIT-EB": "SPLIT-EmpBayes",
     }
     t = [

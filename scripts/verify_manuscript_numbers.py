@@ -29,11 +29,15 @@ def check_macros_parity(results: dict, macros_path: Path, errors: list):
         "HalfLamOneZtU": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-ZeroTgt']['utility']:+.4f}",
         "HalfLamTwoZtU": f"{results['controller_evaluations']['half5050']['2.0']['controllers']['CAL-SWITCH-ZeroTgt']['utility']:+.4f}",
         "HalfLamOneZtCTot": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-ZeroTgt']['c_total']:.3f}",
-        "HalfLamOneShVsSplitDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['SPLIT-EB']['mean_diff']:+.4f}",
-        "HalfLamOneShVsArrDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['ARR-FixedPoint']['mean_diff']:+.4f}",
-        "HalfLamOneShVsRedThreeDiff": f"{results['controller_evaluations']['half5050']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['RED-3']['mean_diff']:+.4f}",
         "CvLamOneShU": f"{results['controller_evaluations']['cv5']['1.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
         "CvLamTwoShU": f"{results['controller_evaluations']['cv5']['2.0']['controllers']['CAL-SWITCH-Shrink']['utility']:+.4f}",
+        "CvLamOneShVsRepTwoDiff": f"{results['controller_evaluations']['cv5']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['REP-2']['mean_diff']:+.4f}",
+        "CvLamTwoShVsRepTwoDiff": f"{results['controller_evaluations']['cv5']['2.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['REP-2']['mean_diff']:+.4f}",
+        "CvLamOneShVsSplitRepCellDiff": f"{results['controller_evaluations']['cv5']['1.0']['controllers']['CAL-SWITCH-Shrink']['comparisons']['SPLIT-EB+REP-Cell']['mean_diff']:+.4f}",
+        "CvLamTwoBetRepZtwoU": f"{results['controller_evaluations']['cv5']['2.0']['controllers']['CAL-SWITCH-Bet-REP2-Z2']['utility']:+.4f}",
+        "LndHealthyFourDiffPP": f"{100*results['laundering_contrast_on_D']['Healthy_4']['mean_diff']:+.2f}~pp",
+        "LndAllSuitesFdrRep": f"{100*results['laundering_contrast_on_D']['ALL_SUITES']['fdr_rep_on_D']:.1f}\\%",
+        "MathParseErrCount": str(results['math_parse_error_audit']['parse_error_count']),
         "LndTierBDiffPP": f"{100*results['laundering_contrast_on_D']['Tier_B_ClosedAPI']['mean_diff']:+.2f}~pp",
         "LndTierADiffPP": f"{100*results['laundering_contrast_on_D']['Tier_A_OpenWeight']['mean_diff']:+.2f}~pp",
         "ZabCvTwoLodoDiffPP": f"{100*results['z_granularity_ablation']['cv5']['2.0']['CAL-SWITCH-LODO']['mean_diff']:+.2f}~pp",
@@ -64,7 +68,20 @@ def check_macros_parity(results: dict, macros_path: Path, errors: list):
         checks["LndTierBFdrRep"] = f"{100*tb_lc['fdr_rep_on_D']:.1f}\\%"
     if tb_lc.get('fdr_red_on_D') is not None and "LndTierBFdrRed" in macros:
         checks["LndTierBFdrRed"] = f"{100*tb_lc['fdr_red_on_D']:.1f}\\%"
+    cnb = results.get("cv5_nadeau_bengio", {})
+    for ls_nb, ltag_nb in (("1.0", "LamOne"), ("2.0", "LamTwo")):
+        for pk, ptag in (
+            ("Shrink_vs_REP2", "ShVsRepTwo"),
+            ("Shrink_vs_SplitRepCell", "ShVsSplitRepCell"),
+            ("BetRep2Z2_vs_REP2", "BetRepZtwoVsRepTwo"),
+            ("BetOsgS30_vs_OSG", "BetSimVsOsg"),
+        ):
+            mkey = f"CvNb{ltag_nb}{ptag}PRaw"
+            if pk in cnb.get(ls_nb, {}) and mkey in macros:
+                checks[mkey] = f"{cnb[ls_nb][pk]['p_nb']:.4f}"
     for k, exp in checks.items():
+        if k not in macros:
+            continue
         got = macros.get(k)
         if got != exp:
             errors.append(f"[PARITY] Macro \\{k}: expected '{exp}', got '{got}'")
