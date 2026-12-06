@@ -382,6 +382,36 @@ def betting_evalue_certifies(Ds, lo: float, hi: float, alpha: float) -> bool:
     return log_E >= math.log(1.0 / alpha)
 
 
+def select_shrink_action(c, s, cands, st_key, c_map, d_map, cell_u, pi0, m0, beta_shrink, R):
+    """Select hierarchical empirical-Bayes Shrink action for cell c=(model,suite), stratum st_key."""
+    if st_key == "ACCEPTED":
+        sa = pi0
+    else:
+        sa = pi0
+        if any(cell_u[c][a] for a in cands):
+            sa = max(cands, key=lambda a: float(np.mean(cell_u[c][a])) if cell_u[c][a] else -1e9)
+
+    def _sc(a):
+        cs = c_map[(c, st_key)][a]
+        ds = d_map[(s, st_key)][a]
+        gl = cell_u[c][a] if st_key != "ACCEPTED" else ds
+        g_m = float(np.mean(gl)) if gl else 0.0
+        d_m = float(np.mean(ds)) if ds else g_m
+        prior = (len(ds) * d_m + m0 * g_m) / (len(ds) + m0)
+        mu = (len(cs) * float(np.mean(cs)) + m0 * prior) / (len(cs) + m0) if cs else prior
+        obs = cs if len(cs) >= 3 else (ds if len(ds) >= 3 else gl)
+        sd = float(np.std(obs, ddof=1)) if len(obs) >= 2 else (0.5 * R)
+        pen = 0.0 if a == sa else beta_shrink * sd / math.sqrt(len(cs) + 0.5 * len(ds) + 1.0)
+        return mu - pen
+
+    b_a, b_v = sa, _sc(sa)
+    for a in cands:
+        sc = _sc(a)
+        if sc > b_v:
+            b_v, b_a = sc, a
+    return b_a
+
+
 def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0="OS-Gate", delta=0.05, m0=4.0, beta_shrink=0.10, strata=ALL_STRATA_FIXED, state_fn=coarse_state):
     """
     Uses strictly PRE-REGISTERED frozen manifest splits:
@@ -392,10 +422,10 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
       - CAL-SWITCH-ZeroTgt (same-domain cross-model transfer, zero target-model gold)
       - CAL-SWITCH-Shrink (within-cell hierarchical empirical-Bayes)
       - CAL-SWITCH-LODO (leave-one-domain-out transfer, zero target-domain gold)
-      - ABSTAIN-Gate-EB (Corollary 3.1 single-domain L1 = ln(2/delta))
-      - ABSTAIN-Gate-EB-Simul (Corollary 3.1 simultaneous D=5 domains L1_D = ln(2D/delta))
-      - CAL-SWITCH-EB (Theorem 3 conservative 40-pair L = ln(4*|Z|*|A|/delta))
-      - CAL-SWITCH-EB-Exact26 (Theorem 3 exact 26 constrained non-pi0 pairs L = ln(4*26/delta))
+      - ABSTAIN-Gate-EB (Corollary 2.1 single-domain L1 = ln(2/delta))
+      - ABSTAIN-Gate-EB-Simul (Corollary 2.1 simultaneous D=5 domains L1_D = ln(2D/delta))
+      - CAL-SWITCH-EB (Theorem 2 conservative 40-pair L = ln(4*|Z|*|A|/delta))
+      - CAL-SWITCH-EB-Exact26 (Theorem 2 exact 26 constrained non-pi0 pairs L = ln(4*26/delta))
     """
     R = 1.0 + lam
     B_D = 2.0 * R
@@ -751,35 +781,9 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     best_zt_v, best_zt = mv, a
 
             # 2. Shrink (hierarchical empirical-Bayes, both |Z|=5 and binary |Z|=2)
-            def _pick_shrink(st_key, c_map, d_map):
-                if st_key == "ACCEPTED":
-                    sa = pi0
-                else:
-                    sa = pi0
-                    if any(cell_u[c][a] for a in cands):
-                        sa = max(cands, key=lambda a: float(np.mean(cell_u[c][a])) if cell_u[c][a] else -1e9)
-                def _sc(a):
-                    cs = c_map[(c, st_key)][a]
-                    ds = d_map[(s, st_key)][a]
-                    gl = cell_u[c][a] if st_key != "ACCEPTED" else ds
-                    g_m = float(np.mean(gl)) if gl else 0.0
-                    d_m = float(np.mean(ds)) if ds else g_m
-                    prior = (len(ds) * d_m + m0 * g_m) / (len(ds) + m0)
-                    mu = (len(cs) * float(np.mean(cs)) + m0 * prior) / (len(cs) + m0) if cs else prior
-                    obs = cs if len(cs) >= 3 else (ds if len(ds) >= 3 else gl)
-                    sd = float(np.std(obs, ddof=1)) if len(obs) >= 2 else (0.5 * R)
-                    pen = 0.0 if a == sa else beta_shrink * sd / math.sqrt(len(cs) + 0.5 * len(ds) + 1.0)
-                    return mu - pen
-                b_a, b_v = sa, _sc(sa)
-                for a in cands:
-                    sc = _sc(a)
-                    if sc > b_v:
-                        b_v, b_a = sc, a
-                return b_a
-
-            best_sh = _pick_shrink(st, cell_st_u, dom_st_u)
+            best_sh = select_shrink_action(c, s, cands, st, cell_st_u, dom_st_u, cell_u, pi0, m0, beta_shrink, R)
             st_bin = "ACCEPTED" if r["os"]["v_pass"] else "REJECTED"
-            best_sh_z2 = _pick_shrink(st_bin, cell_st_u_z2, dom_st_u_z2)
+            best_sh_z2 = select_shrink_action(c, s, cands, st_bin, cell_st_u_z2, dom_st_u_z2, cell_u, pi0, m0, beta_shrink, R)
 
             # 3. LODO
             act_lodo = lodo_pol[(s, st)]
@@ -1362,6 +1366,159 @@ def eval_math_fail_closed_counterfactual(rows):
     return {"fallback_counts": fb_counts, "half5050_fail_closed": fc_eval}
 
 
+def eval_math_parse_error_audit(rows):
+    """Exact strict fail-closed math_xfam parse_error denominators across steps and live critic API calls."""
+    evaluated_steps = 0
+    verifier_calls = 0
+    parse_errors = 0
+    for r in rows:
+        if r["suite"] != "math_xfam":
+            continue
+        steps = [r.get("os"), r.get("sr1"), r.get("repred_r2")]
+        for k in ("rep", "rv", "red"):
+            v = r.get(k)
+            if isinstance(v, list):
+                steps.extend(v)
+        for st in steps:
+            if not isinstance(st, dict) or "v_pass" not in st:
+                continue
+            evaluated_steps += 1
+            if st.get("v_tokens_out", 0) or st.get("v_latency_ms", 0) or st.get("err_class") == "parse_error":
+                verifier_calls += 1
+                if st.get("err_class") == "parse_error":
+                    parse_errors += 1
+    return {
+        "total_evaluated_steps": evaluated_steps,
+        "total_verifier_llm_calls": verifier_calls,
+        "parse_error_count": parse_errors,
+        "parse_error_rate_steps": round(parse_errors / max(evaluated_steps, 1), 4),
+        "parse_error_rate_calls": round(parse_errors / max(verifier_calls, 1), 4),
+    }
+
+
+def eval_causal_bcb_per_model(causal_path: Path):
+    """Per-model x k breakdown (with clustered CIs/p-values) from causal_bcb_k_study.jsonl."""
+    raw = [json.loads(line) for line in causal_path.read_text().splitlines() if line.strip()]
+    def _final_step(arm_list):
+        for st in arm_list:
+            if st["v_pass"]:
+                return st
+        return arm_list[-1]
+    out = {}
+    for m in sorted({r["model"] for r in raw}):
+        for k in (1, 3):
+            sub = [r for r in raw if r["model"] == m and r["k"] == k]
+            d_sub = [r for r in sub if not r["os"]["v_pass"] and not r["os"]["y_gold"]]
+            v_acc = [r for r in sub if r["os"]["v_pass"]]
+            prec = sum(1 for r in v_acc if r["os"]["y_gold"]) / max(len(v_acc), 1)
+            lr = [1 if (_final_step(r["rep"])["v_pass"] and not _final_step(r["rep"])["y_gold"]) else 0 for r in d_sub]
+            ld = [1 if (_final_step(r["red"])["v_pass"] and not _final_step(r["red"])["y_gold"]) else 0 for r in d_sub]
+            st = cluster_paired_stats([{"suite": "bcb_code", "task_id": r["task_id"]} for r in d_sub], lr, ld, B_boot=4000, B_perm=20000)
+            out[f"{m}_k={k}"] = {
+                "model": m,
+                "k": k,
+                "n_total": len(sub),
+                "n_D": len(d_sub),
+                "verifier_precision": round(prec, 4),
+                "L_REP": round(float(np.mean(lr)), 4) if lr else 0.0,
+                "L_RED": round(float(np.mean(ld)), 4) if ld else 0.0,
+                **st,
+            }
+    return out
+
+
+def eval_shrink_hyperparam_sensitivity(rows, pi0="OS-Gate"):
+    """Offline sensitivity grid over (m0, beta_shrink) for CAL-SWITCH-Shrink (|Z|=5 and |Z|=2)."""
+    m0_grid = (1.0, 2.0, 4.0, 8.0, 16.0)
+    beta_grid = (0.0, 0.05, 0.10, 0.25, 0.50)
+    out = {}
+    for mode in ("half5050", "cv5"):
+        folds = [("cal", "test")] if mode == "half5050" else [(f"not_{k}", k) for k in range(5)]
+        out[mode] = {}
+        for lam in (1.0, 2.0):
+            R = 1.0 + lam
+            acc_z5 = {(m0, b): [] for m0 in m0_grid for b in beta_grid}
+            acc_z2 = {(m0, b): [] for m0 in m0_grid for b in beta_grid}
+            for _, f_te in folds:
+                if mode == "half5050":
+                    tr_idx = [i for i, r in enumerate(rows) if r["split_5050"] == "cal"]
+                    te_idx = [i for i, r in enumerate(rows) if r["split_5050"] == "test"]
+                else:
+                    tr_idx = [i for i, r in enumerate(rows) if r["cv5_fold"] != f_te]
+                    te_idx = [i for i, r in enumerate(rows) if r["cv5_fold"] == f_te]
+                cell_st_u = defaultdict(lambda: defaultdict(list))
+                dom_st_u = defaultdict(lambda: defaultdict(list))
+                cell_st_u_z2 = defaultdict(lambda: defaultdict(list))
+                dom_st_u_z2 = defaultdict(lambda: defaultdict(list))
+                cell_u = defaultdict(lambda: defaultdict(list))
+                for i in tr_idx:
+                    r = rows[i]
+                    c = (r["model"], r["suite"])
+                    st = coarse_state(r)
+                    st2 = "ACCEPTED" if r["os"]["v_pass"] else "REJECTED"
+                    cands = ACC_ACTIONS if st == "ACCEPTED" else REJ_ACTIONS
+                    for a in cands:
+                        u = utility(r, a, lam)
+                        cell_st_u[(c, st)][a].append(u)
+                        dom_st_u[(r["suite"], st)][a].append(u)
+                        cell_st_u_z2[(c, st2)][a].append(u)
+                        dom_st_u_z2[(r["suite"], st2)][a].append(u)
+                        if st != "ACCEPTED":
+                            cell_u[c][a].append(u)
+                for m0 in m0_grid:
+                    for b in beta_grid:
+                        pol5, pol2 = {}, {}
+                        for i in te_idx:
+                            r = rows[i]
+                            c = (r["model"], r["suite"])
+                            s = r["suite"]
+                            st = coarse_state(r)
+                            st2 = "ACCEPTED" if r["os"]["v_pass"] else "REJECTED"
+                            cands = ACC_ACTIONS if st == "ACCEPTED" else REJ_ACTIONS
+                            if (c, st) not in pol5:
+                                pol5[(c, st)] = select_shrink_action(c, s, cands, st, cell_st_u, dom_st_u, cell_u, pi0, m0, b, R)
+                            if (c, st2) not in pol2:
+                                pol2[(c, st2)] = select_shrink_action(c, s, cands, st2, cell_st_u_z2, dom_st_u_z2, cell_u, pi0, m0, b, R)
+                            acc_z5[(m0, b)].append(utility(r, pol5[(c, st)], lam))
+                            acc_z2[(m0, b)].append(utility(r, pol2[(c, st2)], lam))
+            grid_rows = {}
+            for m0 in m0_grid:
+                for b in beta_grid:
+                    grid_rows[f"m0={m0:g},beta={b:.2f}"] = {
+                        "m0": m0,
+                        "beta_shrink": b,
+                        "u_z5": round(float(np.mean(acc_z5[(m0, b)])), 4),
+                        "u_z2": round(float(np.mean(acc_z2[(m0, b)])), 4),
+                    }
+            out[mode][str(lam)] = grid_rows
+    return out
+
+
+def eval_compute_cost_sensitivity(eval_results):
+    """Compute-priced utility U_lam - c * C_Tot across cost weights c in {0, 0.005, 0.01, 0.02, 0.05}."""
+    costs = (0.0, 0.005, 0.01, 0.02, 0.05)
+    methods = (
+        "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2", "SPLIT-EB+REP-Cell",
+        "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+        "CAL-SWITCH-Bet-REP2-Z2", "SPLIT-Bet+REP-REP2-Simul30",
+        "CAL-SWITCH-ZeroTgt+Bet", "REP-1", "REP-2", "OS-Gate",
+    )
+    out = {}
+    for mode in ("half5050", "cv5"):
+        out[mode] = {}
+        for lam_s in ("1.0", "2.0"):
+            e = eval_results[mode][lam_s]
+            m_dict = {}
+            for nm in methods:
+                rec = e["controllers"][nm] if nm in e["controllers"] else e["baselines"][nm]
+                m_dict[nm] = {
+                    "c_total": rec["c_total"],
+                    **{f"c={c_w}": round(rec["utility"] - c_w * rec["c_total"], 4) for c_w in costs},
+                }
+            out[mode][lam_s] = m_dict
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Reproduce frozen VeriRecover-Bench confirmatory results from released Tier A/B archives or raw traces."
@@ -1498,11 +1655,17 @@ def main():
         fdr_rep = round(sum(lr) / n_acc_rep, 4) if n_acc_rep > 0 else 0.0
         fdr_red = round(sum(ld) / n_acc_red, 4) if n_acc_red > 0 else 0.0
         fdr_rv = round(sum(lrv) / n_acc_rv, 4) if n_acc_rv > 0 else 0.0
+        p_rep_raw = (n_acc_rep / len(d_sub)) - float(np.mean(lr))
+        p_red_raw = (n_acc_red / len(d_sub)) - float(np.mean(ld))
+        dl_raw = float(np.mean(lr)) - float(np.mean(ld))
+        lam_star = round((p_rep_raw - p_red_raw) / dl_raw, 2) if dl_raw > 1e-9 else None
         st = cluster_paired_stats(d_sub, lr, ld)
         st_rv = cluster_paired_stats(d_sub, lr, lrv)
         laundering[gname] = {
             "n_D": len(d_sub), "L_REP": round(float(np.mean(lr)), 4), "L_RED": round(float(np.mean(ld)), 4),
             "L_RV": round(float(np.mean(lrv)), 4),
+            "p_REP_on_D": round(p_rep_raw, 4), "p_RED_on_D": round(p_red_raw, 4),
+            "implied_lambda_star": lam_star,
             "n_acc_REP": n_acc_rep, "n_acc_RED": n_acc_red, "n_acc_RV": n_acc_rv,
             "fdr_rep_on_D": fdr_rep, "fdr_red_on_D": fdr_red, "fdr_rv_on_D": fdr_rv,
             "fdr_diff": round(fdr_rep - fdr_red, 4), **st,
@@ -1617,6 +1780,10 @@ def main():
                 comp["SPLIT-EB+REP"] = cluster_paired_stats(erows, cd["u"], rmap["SPLIT-EB+REP"]["u"])
                 comp["SPLIT-EB+REP-Cell"] = cluster_paired_stats(erows, cd["u"], rmap["SPLIT-EB+REP-Cell"]["u"])
                 comp["CAL-SWITCH-Shrink-Z2"] = cluster_paired_stats(erows, cd["u"], rmap["CAL-SWITCH-Shrink-Z2"]["u"])
+                if cn == "CAL-SWITCH-Shrink":
+                    for cn2 in all_ctrl_names:
+                        if cn2 != cn and cn2 not in comp:
+                            comp[cn2] = cluster_paired_stats(erows, cd["u"], rmap[cn2]["u"])
                 lam_entry["controllers"][cn] = {
                     **summarize_vec(cd),
                     "action_mix": {a: round(cd["acts"].count(a) / max(len(cd["acts"]), 1), 4) for a in sorted(set(cd["acts"]))},
@@ -1765,11 +1932,18 @@ def main():
     code_interaction = eval_code_interaction_and_clean_matched(rows)
     cor21_nonstat = eval_cor21_nonstationary_count(rows)
     math_fail_closed = eval_math_fail_closed_counterfactual(rows)
+    math_parse_audit = eval_math_parse_error_audit(rows)
+    shrink_sens = eval_shrink_hyperparam_sensitivity(rows)
+    compute_sens = eval_compute_cost_sensitivity(eval_results)
     followup_audits = {}
     root_dir = Path(args.out).resolve().parent.parent
     causal_p = root_dir / "outputs" / "causal_bcb_k_summary.json"
     if causal_p.exists():
-        followup_audits["causal_bcb_k_study"] = json.loads(causal_p.read_text())
+        cb_obj = json.loads(causal_p.read_text())
+        causal_raw_p = root_dir / "data" / "followups" / "causal_bcb_k_study.jsonl"
+        if causal_raw_p.exists():
+            cb_obj["by_model_k"] = eval_causal_bcb_per_model(causal_raw_p)
+        followup_audits["causal_bcb_k_study"] = cb_obj
     for pk in ("a", "b"):
         mp = root_dir / "data" / "followups" / f"math_audit_part_{pk}.json"
         if mp.exists():
@@ -1813,6 +1987,9 @@ def main():
         "code_only_interaction": code_interaction,
         "cor21_nonstationary_count": cor21_nonstat,
         "math_fail_closed_counterfactual": math_fail_closed,
+        "math_parse_error_audit": math_parse_audit,
+        "shrink_hyperparam_sensitivity": shrink_sens,
+        "compute_cost_sensitivity": compute_sens,
         "followup_audits": followup_audits,
     }
     out_p = Path(args.out)
