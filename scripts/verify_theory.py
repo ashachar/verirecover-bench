@@ -72,6 +72,21 @@ def verify_theorem_1_and_propositions_2_3():
         rhs = (a1 - a2) * (1 - v_red) - (b1 - b2) * (lam + v_red) + (1 - a1 - b1) * (v_rep - v_red)
         assert abs((q_rep - q_red) - rhs) < 1e-12
 
+    # (B) Pure-accuracy (lambda=0) laundering trap when V_bar_RED < 1 (Theorem 1 Eq. 5)
+    lam0_trap_checked = 0
+    while lam0_trap_checked < 50:
+        a_r = float(rng.uniform(0.15, 0.35))
+        a_d = float(rng.uniform(0.10, a_r - 0.02))
+        b_d = float(rng.uniform(0.02, 0.12))
+        b_r = float(rng.uniform(b_d + 0.08, 0.35))
+        v_d = float(rng.uniform(0.45, 0.90))
+        v_r = float(rng.uniform(0.0, v_d))
+        if (a_r - a_d) / (b_r - b_d) < v_d / (1.0 - v_d) - 1e-6:
+            q_r0 = a_r + (1.0 - a_r - b_r) * v_r
+            q_d0 = a_d + (1.0 - a_d - b_d) * v_d
+            assert q_r0 < q_d0, f"Eq. (5) trap violated: q_rep={q_r0} >= q_red={q_d0}"
+            lam0_trap_checked += 1
+
     # (C1) Test high-laundering boundary counterexample at lambda=0
     a_r1, b_r1 = 0.25, 0.60
     a_d1, b_d1 = 0.20, 0.05
@@ -142,6 +157,7 @@ def verify_theorem_1_and_propositions_2_3():
     return {
         "status": "VERIFIED",
         "bellman_identity_100_random_draws": "EXACT (<1e-12)",
+        "thm1_lam0_absorption_trap": f"EXACT ({lam0_trap_checked}/50 draws)",
         "proposition_3_all_3_parts": "EXACT (<1e-12)",
         "counterexample_rejected_by_cond2": {"u_hyb": round(u_hyb, 4), "u_red2": round(u_red2, 4), "cond2_margin": round(cond2, 4)},
         "valid_heterogeneous_dominance": {"U_hyb": round(U_hyb, 4), "U_rep2": round(U_rep2, 4), "U_red2": round(U_red2, 4), "cond1": round(c1, 4), "cond2": round(c2, 4)},
@@ -271,6 +287,21 @@ def verify_theorem_2_maurer_pontil(trials=2000, seed=20261127):
             cl_var_bound_ok += 1
 
     assert cl_var_bound_ok == 500
+
+    # Corollary 2.1 sharp-null false-switch check at prec = lam / (1 + lam) -> E[D_cl] = 0.0
+    cor21_null_fp = 0
+    n_cor21_null = 1000
+    prec_null = lam / (1.0 + lam)
+    for _ in range(n_cor21_null):
+        v_m = (rng.random((K_cl, M_mod)) < 0.70).astype(float)
+        y_m = (rng.random((K_cl, M_mod)) < prec_null).astype(float)
+        u_os = v_m * (y_m - lam * (1.0 - y_m))
+        d_cl0 = np.mean(v_m * (0.0 - u_os), axis=1)
+        rad0 = math.sqrt(2.0 * float(d_cl0.var(ddof=1)) * L1 / K_cl) + (7.0 * B_abst * L1) / (3.0 * (K_cl - 1))
+        if float(d_cl0.mean()) - rad0 > 0.0:
+            cor21_null_fp += 1
+    assert cor21_null_fp / n_cor21_null <= delta, f"Cor 2.1 sharp-null FP exceeded delta: {cor21_null_fp / n_cor21_null}"
+
     return {
         "status": "VERIFIED",
         "K_clusters_iid": n_cal,
@@ -289,6 +320,7 @@ def verify_theorem_2_maurer_pontil(trials=2000, seed=20261127):
         "worst_case_bound_coverage": round(bound_ok / trials, 4),
         "cluster_variance_sum_bound_exact": "500/500 (100%)",
         "cor21_abstain_gate_eb_K50_activation_rate": round(abstain_activate_cnt / 500.0, 4),
+        "cor21_sharp_null_fp_rate": round(cor21_null_fp / n_cor21_null, 4),
     }
 
 
@@ -303,12 +335,12 @@ def verify_theorem_3_betting_evalue():
     R = 1.0 + lam
     grid_frac = np.linspace(0.05, 0.95, 19)
 
-    def bet_ek(Ds, lo, hi):
+    def bet_log_ek(Ds, lo, hi):
         if hi <= 0.0:
-            return 0.0
+            return float("-inf")
         X = (np.asarray(Ds, dtype=float) - lo) / (hi - lo)
         if lo == 0.0:
-            return float("inf") if np.any(X > 0.0) else 0.0
+            return float("inf") if np.any(X > 0.0) else float("-inf")
         m0 = (0.0 - lo) / (hi - lo)
         vals = []
         for lg in (grid_frac / m0):
@@ -316,7 +348,16 @@ def verify_theorem_3_betting_evalue():
             assert np.all(terms > 0.049), f"Positivity violated: min term {terms.min()}"
             vals.append(float(np.sum(np.log(terms))))
         mx = max(vals)
-        return float(math.exp(mx) * sum(math.exp(v - mx) for v in vals) / len(vals))
+        return float(mx + math.log(sum(math.exp(v - mx) for v in vals) / len(vals)))
+
+    def bet_ek(Ds, lo, hi):
+        log_e = bet_log_ek(Ds, lo, hi)
+        if math.isinf(log_e):
+            return 0.0 if log_e < 0 else float("inf")
+        return float(math.exp(log_e))
+
+    def bet_rejects(Ds, lo, hi, th):
+        return bet_log_ek(Ds, lo, hi) >= math.log(th)
 
     # 0. Exact Boundary Branches & Payoff-Equivalence Quotient Counts M_eff (Theorem 3)
     # 0a: u_{z,a} <= 0 -> E_K := 0 (includes (ACCEPTED, ABSTAIN) at lambda=0 where [-1, 0], m0=1)
@@ -344,18 +385,22 @@ def verify_theorem_3_betting_evalue():
     e2 = bet_ek(rng.permutation(Ds_perm), -1.0, lam)
     assert abs(e1 - e2) / max(e1, 1.0) < 1e-12, f"Not permutation invariant: {e1} vs {e2}"
 
+    # 1b. Large-K log-space overflow safety check (K=5000 positive drift would overflow naive exp())
+    thresh = 1.0 / delta
+    assert bet_rejects(np.full(5000, 0.5), -1.0, lam, thresh)
+    assert not bet_rejects(np.full(5000, -0.5), -1.0, lam, thresh)
+
     # 2. Sharp null boundary check: binary ACCEPTED ABSTAIN vs OS-Gate at prec = lam/(1+lam) -> E[D] = 0
     null_fp, adv_fp = 0, 0
     n_null = 2000
-    thresh = 1.0 / delta
     p_pos_null = 1.0 / (1.0 + lam)
     p_pos_adv = 0.25
     for _ in range(n_null):
         D0 = np.where(rng.random(K_cl) < p_pos_null, lam, -1.0)
-        if bet_ek(D0, -1.0, lam) >= thresh:
+        if bet_rejects(D0, -1.0, lam, thresh):
             null_fp += 1
         Da = np.where(rng.random(K_cl) < p_pos_adv, lam, -1.0)
-        if bet_ek(Da, -1.0, lam) >= thresh:
+        if bet_rejects(Da, -1.0, lam, thresh):
             adv_fp += 1
     assert null_fp / n_null <= delta, f"Null FP exceeded delta: {null_fp / n_null}"
     assert adv_fp / n_null <= delta * 0.25, f"Adverse FP too high: {adv_fp / n_null}"
@@ -369,7 +414,7 @@ def verify_theorem_3_betting_evalue():
         rad_mp = math.sqrt(2.0 * float(Dr.var(ddof=1)) * L_mp / K_cl) + (7.0 * R * L_mp) / (3.0 * (K_cl - 1))
         if float(Dr.mean()) - rad_mp > 0:
             mp_fires += 1
-        if bet_ek(Dr, -lam, 1.0) >= 7.0 / delta:
+        if bet_rejects(Dr, -lam, 1.0, 7.0 / delta):
             bet_fires += 1
     assert bet_fires > mp_fires, f"Betting failed to dominate Maurer-Pontil power: {bet_fires} vs {mp_fires}"
 
@@ -379,11 +424,11 @@ def verify_theorem_3_betting_evalue():
     for _ in range(n_null):
         # Sharp null on [-R, R] symmetric mean-0 switch (e.g., RED-2 vs REP-2)
         D_sym0 = rng.choice([-R, R], size=K_cl, p=[0.5, 0.5])
-        if bet_ek(D_sym0, -R, R) >= thresh:
+        if bet_rejects(D_sym0, -R, R, thresh):
             rep2_null_fp += 1
         # Adverse difference on (REJECTED, OS-Gate) with support [-1, lam] and E[D] < 0
         D_adv = np.where(rng.random(K_cl) < 0.25, lam, -1.0)
-        if bet_ek(D_adv, -1.0, lam) >= thresh:
+        if bet_rejects(D_adv, -1.0, lam, thresh):
             rep2_adv_fp += 1
     assert rep2_null_fp / n_null <= delta, f"REP-2 sharp null FP exceeded delta: {rep2_null_fp / n_null}"
     assert rep2_adv_fp / n_null <= delta * 0.25, f"REP-2 adverse FP too high: {rep2_adv_fp / n_null}"

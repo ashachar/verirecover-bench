@@ -518,88 +518,91 @@ def write_tables(d: dict, tab_dir: Path):
     t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_laundering.tex").write_text("\n".join(t) + "\n")
 
-    # 2. Main Frozen half5050 Table (landscape 595pt)
-    h = d["controller_evaluations"]["half5050"]
-    zab_h = d.get("z_granularity_ablation", {}).get("half5050", {})
-    t = [
-        "{\\fontsize{6.4}{7.7}\\selectfont\\setlength{\\tabcolsep}{2.1pt}",
-        "\\begin{tabular}{@{}lrrrrrr@{}}",
-        "\\toprule",
-        "Policy / Controller & $\\lambda{=}0$($C$) & $\\lambda{=}.5$($C$) & $\\lambda{=}1$($C$) & $\\lambda{=}2$($C$) & Sh$-$Row($\\lambda{=}1$) & Sh$-$Row($\\lambda{=}2$) \\\\",
-        "\\midrule",
-    ]
-    ctrl_rows = [
-        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink}($Z_5$)"),
-        ("CAL-SWITCH-Shrink-Z2", "\\textbf{CAL-SWITCH-Shrink}($Z_2$)"),
-        ("CAL-SWITCH-Bet-Z2", "\\textbf{CAL-SWITCH-Bet}(OSG,$Z_2$)"),
-        ("CAL-SWITCH-Bet-Simul30", "CAL-SWITCH-Bet(OSG,S30)"),
-        ("CAL-SWITCH-Bet-REP2-Z2", "\\textbf{CAL-SWITCH-Bet}(REP2,$Z_2$)"),
-        ("CAL-SWITCH-Bet-REP2-Simul30", "CAL-SWITCH-Bet(REP2,S30)"),
-        ("SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP(OSG,S30)"),
-        ("SPLIT-Bet+REP-REP2-Simul30", "SPLIT-Bet+REP(REP2,S30)"),
-        ("CAL-SWITCH-ZeroTgt+Bet", "ZeroTgt+Bet"),
-        ("CAL-SWITCH-ZeroTgt+EB", "ZeroTgt+EmpBern"),
-        ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt"),
-        ("ABSTAIN-Gate-Bet-Simul30", "Abst-Gate-Bet(S30)"),
-        ("ABSTAIN-Gate-EmpBern-Simul30", "Abst-EmpBern(S30)"),
-        ("ABSTAIN-Gate-EB-Cell", "Abst-EmpBern($M_1$)"),
-        ("CAL-SWITCH-EB-Tight", "CAL-SWITCH-EmpBern($Z_2$)"),
-        ("CAL-SWITCH-EB", "CAL-SWITCH-EmpBern(40)"),
-        ("CAL-SWITCH-LODO", "CAL-SWITCH-LODO"),
-    ]
-    for cn, lbl in ctrl_rows:
-        if cn not in h["1.0"]["controllers"]:
-            continue
-        vals = [f"{fmt_s(h[ls]['controllers'][cn]['utility'], 2)}\\,({h[ls]['controllers'][cn]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-        if cn == "CAL-SWITCH-Shrink":
-            c1 = "\\emph{Reference}"
-            c2 = "\\emph{Reference}"
-        elif cn in h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]:
-            d1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
-            d2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
-            c1 = f"{fmt_s(d1['mean_diff'], 2)}\\,[{d1['ci95_cluster'][0]:+.2f},{d1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(d1['p_perm_cluster']).replace(' ', '')})"
-            c2 = f"{fmt_s(d2['mean_diff'], 2)}\\,[{d2['ci95_cluster'][0]:+.2f},{d2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(d2['p_perm_cluster']).replace(' ', '')})"
-        else:
-            c1 = "--"
-            c2 = "--"
-        t.append(f"{lbl} & {' & '.join(vals)} & {c1} & {c2} \\\\")
-    t.append("\\midrule")
-    base_order = [
-        "OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate",
-        "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3",
-        "REP->RED", "ARR-FixedPoint", "SPLIT-EB", "ABSTAIN",
-    ]
-    for pol in base_order:
-        vals = [f"{fmt_s(h[ls]['baselines'][pol]['utility'], 2)}\\,({h[ls]['baselines'][pol]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-        c1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
-        c2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
-        ci1 = f"[{c1['ci95_cluster'][0]:+.2f},{c1['ci95_cluster'][1]:+.2f}]"
-        ci2 = f"[{c2['ci95_cluster'][0]:+.2f},{c2['ci95_cluster'][1]:+.2f}]"
-        s1 = f"{fmt_s(c1['mean_diff'], 2)}\\,{ci1}\\,({fmt_p(c1['p_holm_global56']).replace(' ', '')})"
-        s2 = f"{fmt_s(c2['mean_diff'], 2)}\\,{ci2}\\,({fmt_p(c2['p_holm_global56']).replace(' ', '')})"
-        disp_pol = "SPLIT-EmpBayes" if pol == "SPLIT-EB" else pol
-        t.append(f"\\texttt{{{tex_escape(disp_pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
-    if "SPLIT-EB+REP-Cell" in h["1.0"]["controllers"]:
-        vals_sp = [f"{fmt_s(h[ls]['controllers']['SPLIT-EB+REP-Cell']['utility'], 2)}\\,({h[ls]['controllers']['SPLIT-EB+REP-Cell']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-        cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
-        cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
-        sr1 = f"{fmt_s(cr1['mean_diff'], 2)}\\,[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
-        sr2 = f"{fmt_s(cr2['mean_diff'], 2)}\\,[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
-        t.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ cell) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
-    # Post-hoc global oracle pool comparator
-    if "posthoc_baselines" in h["1.0"] and "SPLIT-EB+REP" in h["1.0"]["posthoc_baselines"]:
-        t += [
+    # 2. Main Frozen half5050 & Full cv5 Evaluation Tables (landscape 595pt)
+    def _write_split_eval_table(mode_key: str, out_file: Path):
+        h_ev = d["controller_evaluations"][mode_key]
+        tt = [
+            "{\\fontsize{6.4}{7.7}\\selectfont\\setlength{\\tabcolsep}{2.1pt}",
+            "\\begin{tabular}{@{}lrrrrrr@{}}",
+            "\\toprule",
+            "Policy / Controller & $\\lambda{=}0$($C$) & $\\lambda{=}.5$($C$) & $\\lambda{=}1$($C$) & $\\lambda{=}2$($C$) & Sh$-$Row($\\lambda{=}1$) & Sh$-$Row($\\lambda{=}2$) \\\\",
             "\\midrule",
-            "\\multicolumn{7}{@{}l}{\\emph{Post-hoc global-pool empirical comparator (unadjusted $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
         ]
-        vals_sp = [f"{fmt_s(h[ls]['posthoc_baselines']['SPLIT-EB+REP']['utility'], 2)}\\,({h[ls]['posthoc_baselines']['SPLIT-EB+REP']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-        cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
-        cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
-        sr1 = f"{fmt_s(cr1['mean_diff'], 2)}\\,[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
-        sr2 = f"{fmt_s(cr2['mean_diff'], 2)}\\,[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
-        t.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ pool) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
-    t += ["\\bottomrule", "\\end{tabular}}"]
-    (tab_dir / "tab_main_half5050.tex").write_text("\n".join(t) + "\n")
+        ctrl_rows = [
+            ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink}($Z_5$)"),
+            ("CAL-SWITCH-Shrink-Z2", "\\textbf{CAL-SWITCH-Shrink}($Z_2$)"),
+            ("CAL-SWITCH-Bet-Z2", "\\textbf{CAL-SWITCH-Bet}(OSG,$Z_2$)"),
+            ("CAL-SWITCH-Bet-Simul30", "CAL-SWITCH-Bet(OSG,S30)"),
+            ("CAL-SWITCH-Bet-REP2-Z2", "\\textbf{CAL-SWITCH-Bet}(REP2,$Z_2$)"),
+            ("CAL-SWITCH-Bet-REP2-Simul30", "CAL-SWITCH-Bet(REP2,S30)"),
+            ("SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP(OSG,S30)"),
+            ("SPLIT-Bet+REP-REP2-Simul30", "SPLIT-Bet+REP(REP2,S30)"),
+            ("CAL-SWITCH-ZeroTgt+Bet", "ZeroTgt+Bet"),
+            ("CAL-SWITCH-ZeroTgt+EB", "ZeroTgt+EmpBern"),
+            ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt"),
+            ("ABSTAIN-Gate-Bet-Simul30", "Abst-Gate-Bet(S30)"),
+            ("ABSTAIN-Gate-EmpBern-Simul30", "Abst-EmpBern(S30)"),
+            ("ABSTAIN-Gate-EB-Cell", "Abst-EmpBern($M_1$)"),
+            ("CAL-SWITCH-EB-Tight", "CAL-SWITCH-EmpBern($Z_2$)"),
+            ("CAL-SWITCH-EB", "CAL-SWITCH-EmpBern(40)"),
+            ("CAL-SWITCH-LODO", "CAL-SWITCH-LODO"),
+        ]
+        for cn, lbl in ctrl_rows:
+            if cn not in h_ev["1.0"]["controllers"]:
+                continue
+            vals = [f"{fmt_s(h_ev[ls]['controllers'][cn]['utility'], 2)}\\,({h_ev[ls]['controllers'][cn]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+            if cn == "CAL-SWITCH-Shrink":
+                c1 = "\\emph{Reference}"
+                c2 = "\\emph{Reference}"
+            elif cn in h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]:
+                d1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
+                d2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
+                c1 = f"{fmt_s(d1['mean_diff'], 2)}\\,[{d1['ci95_cluster'][0]:+.2f},{d1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(d1['p_perm_cluster']).replace(' ', '')})"
+                c2 = f"{fmt_s(d2['mean_diff'], 2)}\\,[{d2['ci95_cluster'][0]:+.2f},{d2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(d2['p_perm_cluster']).replace(' ', '')})"
+            else:
+                c1 = "--"
+                c2 = "--"
+            tt.append(f"{lbl} & {' & '.join(vals)} & {c1} & {c2} \\\\")
+        tt.append("\\midrule")
+        base_order = [
+            "OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate",
+            "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3",
+            "REP->RED", "ARR-FixedPoint", "SPLIT-EB", "ABSTAIN",
+        ]
+        for pol in base_order:
+            vals = [f"{fmt_s(h_ev[ls]['baselines'][pol]['utility'], 2)}\\,({h_ev[ls]['baselines'][pol]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+            c1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
+            c2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
+            ci1 = f"[{c1['ci95_cluster'][0]:+.2f},{c1['ci95_cluster'][1]:+.2f}]"
+            ci2 = f"[{c2['ci95_cluster'][0]:+.2f},{c2['ci95_cluster'][1]:+.2f}]"
+            s1 = f"{fmt_s(c1['mean_diff'], 2)}\\,{ci1}\\,({fmt_p(c1['p_holm_global56']).replace(' ', '')})"
+            s2 = f"{fmt_s(c2['mean_diff'], 2)}\\,{ci2}\\,({fmt_p(c2['p_holm_global56']).replace(' ', '')})"
+            disp_pol = "SPLIT-EmpBayes" if pol == "SPLIT-EB" else pol
+            tt.append(f"\\texttt{{{tex_escape(disp_pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
+        if "SPLIT-EB+REP-Cell" in h_ev["1.0"]["controllers"]:
+            vals_sp = [f"{fmt_s(h_ev[ls]['controllers']['SPLIT-EB+REP-Cell']['utility'], 2)}\\,({h_ev[ls]['controllers']['SPLIT-EB+REP-Cell']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+            cr1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
+            cr2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
+            sr1 = f"{fmt_s(cr1['mean_diff'], 2)}\\,[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
+            sr2 = f"{fmt_s(cr2['mean_diff'], 2)}\\,[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
+            tt.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ cell) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
+        if "posthoc_baselines" in h_ev["1.0"] and "SPLIT-EB+REP" in h_ev["1.0"]["posthoc_baselines"]:
+            tt += [
+                "\\midrule",
+                "\\multicolumn{7}{@{}l}{\\emph{Post-hoc global-pool empirical comparator (unadjusted $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
+            ]
+            vals_sp = [f"{fmt_s(h_ev[ls]['posthoc_baselines']['SPLIT-EB+REP']['utility'], 2)}\\,({h_ev[ls]['posthoc_baselines']['SPLIT-EB+REP']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+            cr1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+            cr2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+            sr1 = f"{fmt_s(cr1['mean_diff'], 2)}\\,[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
+            sr2 = f"{fmt_s(cr2['mean_diff'], 2)}\\,[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
+            tt.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ pool) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
+        tt += ["\\bottomrule", "\\end{tabular}}"]
+        out_file.write_text("\n".join(tt) + "\n")
+
+    h = d["controller_evaluations"]["half5050"]
+    _write_split_eval_table("half5050", tab_dir / "tab_main_half5050.tex")
+    _write_split_eval_table("cv5", tab_dir / "tab_s2_cv5_full.tex")
 
     # 3. Per-Suite, Healthy-4 & Tier A/B Table
     pd_half = d["per_domain_evaluations"]["half5050"]
@@ -727,11 +730,12 @@ def write_tables(d: dict, tab_dir: Path):
     (tab_dir / "tab_compute_tokens.tex").write_text("\n".join(t) + "\n")
 
     # 7. Complete Uncensored 30-Cell Appendix Table (landscape 595pt)
+    dom0 = {item["cell"] for item in d.get("cor21_nonstationary_count", {}).get("0.0", {}).get("cells", [])}
     t = [
-        "{\\setlength{\\tabcolsep}{2.6pt}",
-        "\\begin{tabular}{@{}llrrrrrrrrrrr@{}}",
+        "{\\setlength{\\tabcolsep}{2.2pt}",
+        "\\begin{tabular}{@{}llrrrrrrrrrrrr@{}}",
         "\\toprule",
-        "Model & Suite & $c_0$ & $u_0$ & $d_0$ & $r_0$ & OS-G & REP-2 & RED-2 & RED-3 & $n_D$ & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ \\\\",
+        "Model & Suite & $c_0$ & $u_0$ & $d_0$ & $r_0$ & OS-G & REP-2 & RED-2 & RED-3 & R$\\to$D & $n_D$ & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ \\\\",
         "\\midrule",
     ]
     prev_m = None
@@ -741,11 +745,13 @@ def write_tables(d: dict, tab_dir: Path):
         prev_m = c["model"]
         lr = f"{c['L_REP_given_D']:.2f}" if c["L_REP_given_D"] is not None else "--"
         ld = f"{c['L_RED_given_D']:.2f}" if c["L_RED_given_D"] is not None else "--"
+        ckey = f"{c['model']}|{c['suite']}"
+        repred_s = f"{c['acc_shipped']['REP->RED']:.2f}" + ("$^*$" if ckey in dom0 else "")
         t.append(
             f"{MODEL_SHORT[c['model']]} & {SUITE_SHORT[c['suite']]} & "
             f"{c['c0']:.2f} & {c['u0']:.2f} & {c['d0']:.2f} & {c['r0']:.2f} & "
             f"{c['acc_shipped']['OS-Gate']:.2f} & {c['acc_shipped']['REP-2']:.2f} & "
-            f"{c['acc_shipped']['RED-2']:.2f} & {c['acc_shipped']['RED-3']:.2f} & "
+            f"{c['acc_shipped']['RED-2']:.2f} & {c['acc_shipped']['RED-3']:.2f} & {repred_s} & "
             f"{c['n_D']} & {lr} & {ld} \\\\"
         )
     t += ["\\bottomrule", "\\end{tabular}}"]
@@ -772,7 +778,7 @@ def write_tables(d: dict, tab_dir: Path):
                     ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
                     t.append(
                         f"{mlbl},$\\lambda{{=}}{ls}$ & {clbl} & {fmt_s(r['u_z5'], 3)} & {fmt_s(r['u_z2'], 3)} & "
-                        f"{100*r['mean_diff']:+.1f}{ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+                        f"{100*r['mean_diff']:+.1f}\\,{ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
                     )
             if mode == "half5050":
                 t.append("\\midrule")
@@ -807,7 +813,7 @@ def write_tables(d: dict, tab_dir: Path):
             "{\\setlength{\\tabcolsep}{2.4pt}",
             "\\begin{tabular}{@{}lrrrrrr@{}}",
             "\\toprule",
-            "Split / $\\lambda$ / Metric & $m_0$ & $\\beta{=}0.00$ & $\\beta{=}0.05$ & $\\beta{=}0.10$ & $\\beta{=}0.25$ & $\\beta{=}0.50$ \\\\",
+            "Split / $\\lambda$ / Metric & $m_{\\mathrm{prior}}$ & $\\beta{=}0.00$ & $\\beta{=}0.05$ & $\\beta{=}0.10$ & $\\beta{=}0.25$ & $\\beta{=}0.50$ \\\\",
         ]
         for mode, mlbl in (("half5050", "h50"), ("cv5", "cv5")):
             for ls in ("1.0", "2.0"):
@@ -977,6 +983,7 @@ def make_figures(d: dict, fig_dir: Path):
     h = d["controller_evaluations"]["half5050"]
     plot_items = [
         ("CAL-SWITCH-Shrink", True, PAL["vermilion"], "*", 180, "Shrink"),
+        ("SPLIT-EB+REP-Cell", True, PAL["amber"], "h", 88, "SPLIT+REP (Cell)"),
         ("CAL-SWITCH-Bet-Z2", True, PAL["teal"], "^", 95, "Bet (OS-G, |Z|=2)"),
         ("CAL-SWITCH-Bet-REP2-Z2", True, PAL["navy"], "v", 95, "Bet (REP-2, |Z|=2)"),
         ("CAL-SWITCH-ZeroTgt+Bet", True, PAL["plum"], "D", 70, "ZT+Bet"),
@@ -993,14 +1000,16 @@ def make_figures(d: dict, fig_dir: Path):
     ]
     # Tuned non-overlapping label offsets in display points with crisp leader lines
     offs_1 = {
-        "Shrink": (12, 10), "Bet (OS-G, |Z|=2)": (-62, 14), "Bet (REP-2, |Z|=2)": (24, 8), "ZT+Bet": (-58, 16), "Abst-EmpBern": (-68, 2),
-        "SPLIT-EmpBayes": (-42, -26), "ARR-FP": (24, -15), "RED-3": (12, -16), "RED-2": (20, -10),
-        "REP-2": (24, -4), "REP->RED": (24, -26), "SR-Gate": (-42, -16), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
+        "Shrink": (12, 10), "SPLIT+REP (Cell)": (-88, 12), "Bet (OS-G, |Z|=2)": (-62, 14),
+        "Bet (REP-2, |Z|=2)": (24, 8), "ZT+Bet": (-58, -18), "Abst-EmpBern": (-68, 2),
+        "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (24, -15), "RED-3": (-14, -20), "RED-2": (20, -4),
+        "REP-2": (24, -4), "REP->RED": (24, -26), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
     }
     offs_2 = {
-        "Shrink": (12, 8), "Bet (OS-G, |Z|=2)": (-58, 14), "Bet (REP-2, |Z|=2)": (18, 16), "ZT+Bet": (-54, 14), "Abst-EmpBern": (-68, 2),
-        "SPLIT-EmpBayes": (-64, -14), "ARR-FP": (24, -8), "RED-3": (12, -16), "RED-2": (18, -10),
-        "REP-2": (24, 4), "REP->RED": (24, -20), "SR-Gate": (10, -12), "OS-Gate": (14, -12), "ABSTAIN": (8, 5),
+        "Shrink": (12, 8), "SPLIT+REP (Cell)": (-88, 12), "Bet (OS-G, |Z|=2)": (-58, 14),
+        "Bet (REP-2, |Z|=2)": (18, 16), "ZT+Bet": (-52, 6), "Abst-EmpBern": (-68, 2),
+        "SPLIT-EmpBayes": (-38, -22), "ARR-FP": (24, -8), "RED-3": (-14, -20), "RED-2": (10, -18),
+        "REP-2": (24, 4), "REP->RED": (22, -16), "SR-Gate": (-62, -6), "OS-Gate": (14, -12), "ABSTAIN": (8, 5),
     }
     for ax, ls, offs, ttl in [
         (axes[0], "1.0", offs_1, "(a) Frozen Test Split ($\\lambda=1.0$, $M_{\\mathrm{test}}=250$)"),
@@ -1016,12 +1025,12 @@ def make_figures(d: dict, fig_dir: Path):
             ox, oy = offs.get(lbl, (5, 5))
             ann_kw = {"arrowprops": dict(arrowstyle="-", color="#999999", lw=0.6, shrinkA=0, shrinkB=3)} if abs(ox) > 10 or abs(oy) > 10 else {}
             ax.annotate(lbl, (v["c_total"], v["utility"]), textcoords="offset points", xytext=(ox, oy),
-                        fontsize=7.1, fontweight="bold" if lbl in ("Shrink", "Bet (OS-G, |Z|=2)", "Bet (REP-2, |Z|=2)", "ZT+Bet") else "normal", **ann_kw)
+                        fontsize=7.1, fontweight="bold" if lbl in ("Shrink", "SPLIT+REP (Cell)", "Bet (OS-G, |Z|=2)", "Bet (REP-2, |Z|=2)", "ZT+Bet") else "normal", **ann_kw)
         ax.axhline(0, color=PAL["light"], lw=0.9, ls=":")
         ax.set_xlabel("Total LLM Calls $C_{\\mathrm{Tot}} = C_G + C_V$")
         ax.set_ylabel("Selective Utility $U_\\lambda$")
         ax.set_title(ttl)
-        ax.set_xlim(-0.15, 3.50)
+        ax.set_xlim(-0.15, 3.65)
         ymin = -0.04
         ymax = max(e["controllers"]["CAL-SWITCH-Shrink"]["utility"], 0.30) + 0.06
         ax.set_ylim(ymin, ymax)
@@ -1029,10 +1038,10 @@ def make_figures(d: dict, fig_dir: Path):
     save_fig(fig, fig_dir, "fig3_pareto_utility_compute")
 
     # FIG 4: Per-Suite Utility Heatmap + Shrink Action Mix
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.65), gridspec_kw={"width_ratios": [1.4, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.78), gridspec_kw={"width_ratios": [1.4, 1.0]})
     suites = ["lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"]
-    pols = ["CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
-    pol_lbls = ["Shrink", "ZeroTgt", "Abst-EmpBern", "SPLIT-EmpBayes", "ARR-FP", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
+    pols = ["CAL-SWITCH-Shrink", "SPLIT-EB+REP-Cell", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
+    pol_lbls = ["Shrink", "SPLIT+REP (Cell)", "ZeroTgt", "Abst-EmpBern", "SPLIT-EmpBayes", "ARR-FP", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
     pd1 = d["per_domain_evaluations"]["half5050"]["1.0"]
     mat = np.array([[pd1[s][p] for s in suites] for p in pols])
     im = ax1.imshow(mat, cmap="RdYlGn", vmin=-0.9, vmax=0.7, aspect="auto")
@@ -1172,7 +1181,7 @@ def main():
     write_macros(d, ldir / "macros_auto.tex", main_tex_path=ldir / "main.tex", extra_tex_paths=[ldir / "datasheet.tex"])
     write_tables(d, ldir / "tables")
     make_figures(d, ldir / "figures")
-    print(f"GENERATED macros_auto.tex, 7 tables, and 6 PDF+PNG figures in {ldir}")
+    print(f"GENERATED macros_auto.tex, 12 tables, and 6 PDF+PNG figures in {ldir}")
 
 
 if __name__ == "__main__":
