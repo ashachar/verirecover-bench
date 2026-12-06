@@ -462,6 +462,8 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, ext
             "SplitRepCell_vs_REP2": "SplitRepCellVsRepTwo",
             "Shrink_vs_SplitRepCell": "ShVsSplitRepCell",
             "Shrink_vs_ShrinkZ2": "ShVsShZtwo",
+            "ZeroTgt_vs_ZeroTgtZ2": "ZtVsZtZtwo",
+            "LODO_vs_LODOZ2": "LodoVsLodoZtwo",
             "BetRep2Z2_vs_REP2": "BetRepZtwoVsRepTwo",
             "SplitBetRep2S30_vs_REP2": "SplitBetRepSimVsRepTwo",
             "BetRep2S30_vs_REP2": "BetRepSimVsRepTwo",
@@ -477,6 +479,16 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, ext
                     add(f"CvNb{ltag_nb}{ptag}P", fmt_p_math(pv["p_nb"]))
                     add(f"CvNb{ltag_nb}{ptag}PRaw", f"{pv['p_nb']:.4f}")
                     add(f"CvNb{ltag_nb}{ptag}PosFolds", str(pv["n_pos_folds"]))
+
+    v11_cl = d.get("v11_clean_laundering_sensitivity", {})
+    for key_lbl, mpref in (("Clean_26_excl_TierA_PDDL", "CleanTwoSix"), ("NonFloor_23_excl_7_zero", "NonFloorTwoThree")):
+        if key_lbl in v11_cl:
+            r = v11_cl[key_lbl]
+            add(f"{mpref}ND", str(r["n_D"]))
+            add(f"{mpref}Rep", f"{100*r['L_REP']:.2f}\\%")
+            add(f"{mpref}Red", f"{100*r['L_RED']:.2f}\\%")
+            add(f"{mpref}DiffPP", f"{100*r['mean_diff']:+.2f}~pp")
+            add(f"{mpref}P", fmt_p_math(r["p_perm_cluster"]))
 
     out_path.write_text("\n".join(lines) + "\n")
 
@@ -633,27 +645,27 @@ def write_tables(d: dict, tab_dir: Path):
     h4_half = d["healthy4_excl_pddl_abstract"]["half5050"]
     h4_cv = d["healthy4_excl_pddl_abstract"]["cv5"]
     tr_half = d["tier_a_vs_tier_b_evaluations"]["half5050"]
-    c8 = ("CAL-SWITCH-Shrink", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-ZeroTgt+Bet", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-2", "REP-2")
+    c9 = ("CAL-SWITCH-Shrink", "SPLIT-EB+REP-Cell", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-ZeroTgt+Bet", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-2", "REP-2")
     t = [
-        "{\\setlength{\\tabcolsep}{1.8pt}",
-        "\\begin{tabular}{@{}lrrrrrrrr@{}}",
+        "{\\fontsize{6.5}{7.8}\\selectfont\\setlength{\\tabcolsep}{1.4pt}",
+        "\\begin{tabular}{@{}lrrrrrrrrr@{}}",
         "\\toprule",
-        "Slice & Shrink & Bet($Z_2$) & ZT+Bet & Abst-EmpBern & SPLIT & ARR-FP & RED-2 & REP-2 \\\\",
+        "Slice & Shrink & \\shortstack[r]{SPLIT+\\\\REP} & Bet($Z_2$) & ZT+Bet & \\shortstack[r]{Abst-\\\\EmpB.} & SPLIT & ARR-FP & RED-2 & REP-2 \\\\",
     ]
     for lidx, (ls, lhdr) in enumerate((("1.0", "$\\lambda=1.0$"), ("2.0", "$\\lambda=2.0$"))):
         t.append("\\midrule")
-        t.append(f"\\multicolumn{{9}}{{@{{}}l}}{{\\textit{{{lhdr}}}}} \\\\")
+        t.append(f"\\multicolumn{{10}}{{@{{}}l}}{{\\textit{{{lhdr}}}}} \\\\")
         d_s = pd_half[ls]
         for s in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
-            cols = [fmt_s(d_s[s][k], 2) for k in c8]
+            cols = [fmt_s(d_s[s][k], 2) for k in c9]
             t.append(f"{SUITE_SHORT[s]} & {' & '.join(cols)} \\\\")
         for lbl, h4obj in [("\\textbf{Healthy-4 (h50)}", h4_half[ls]), ("\\textbf{Healthy-4 (cv5)}", h4_cv[ls])]:
             def _g(e, k):
                 return e["controllers"][k]["utility"] if k in e["controllers"] else e["baselines"][k]
-            cols = [fmt_s(_g(h4obj, k), 2) for k in c8]
+            cols = [fmt_s(_g(h4obj, k), 2) for k in c9]
             t.append(f"{lbl} & {' & '.join(cols)} \\\\")
         for tkey, tlbl in [("Tier_A_OpenWeight", "Tier A Local"), ("Tier_B_ClosedAPI", "Tier B API")]:
-            cols = [fmt_s(tr_half[ls][tkey][k], 2) for k in c8]
+            cols = [fmt_s(tr_half[ls][tkey][k], 2) for k in c9]
             t.append(f"{tlbl} & {' & '.join(cols)} \\\\")
     t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_cv5_healthy4.tex").write_text("\n".join(t) + "\n")
@@ -783,29 +795,49 @@ def write_tables(d: dict, tab_dir: Path):
 
     # 8. |Z|=5 vs |Z|=2 Stratum-Granularity Ablation Table (portrait 345pt)
     zab = d.get("z_granularity_ablation", {})
+    cnb = d.get("cv5_nadeau_bengio", {})
     if zab:
         t = [
             "{\\setlength{\\tabcolsep}{1.2pt}",
             "\\begin{tabular}{@{}llrrrr@{}}",
             "\\toprule",
-            "Split/$\\lambda$ & Ctrl & $|Z|{=}5$ & $|Z|{=}2$ & $\\Delta_{5-2}$ (pp) & $p$ \\\\",
+            "Split/$\\lambda$ & Ctrl & $|Z|{=}5$ & $|Z|{=}2$ & $\\Delta_{5-2}$ [CI / Folds] & $p$ / $p_{\\mathrm{NB}}$ \\\\",
             "\\midrule",
         ]
-        for mode, mlbl in (("half5050", "h50"), ("cv5", "cv5")):
-            for ls in ("1.0", "2.0"):
-                for cname, clbl in (
-                    ("CAL-SWITCH-Shrink", "Shrink"),
-                    ("CAL-SWITCH-ZeroTgt", "ZeroTgt"),
-                    ("CAL-SWITCH-LODO", "LODO"),
-                ):
-                    r = zab[mode][ls][cname]
-                    ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
-                    t.append(
-                        f"{mlbl},$\\lambda{{=}}{ls}$ & {clbl} & {fmt_s(r['u_z5'], 3)} & {fmt_s(r['u_z2'], 3)} & "
-                        f"{100*r['mean_diff']:+.1f}\\,{ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
-                    )
-            if mode == "half5050":
-                t.append("\\midrule")
+        for ls in ("1.0", "2.0"):
+            for cname, clbl in (
+                ("CAL-SWITCH-Shrink", "Shrink"),
+                ("CAL-SWITCH-ZeroTgt", "ZeroTgt"),
+                ("CAL-SWITCH-LODO", "LODO"),
+            ):
+                r = zab["half5050"][ls][cname]
+                ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
+                t.append(
+                    f"h50,$\\lambda{{=}}{ls}$ & {clbl} & {fmt_s(r['u_z5'], 3)} & {fmt_s(r['u_z2'], 3)} & "
+                    f"{100*r['mean_diff']:+.1f}\\,{ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+                )
+        t += [
+            "\\midrule",
+            "\\multicolumn{6}{@{}l}{\\emph{Exploratory \\texttt{cv5} ($75\\%$ fold overlap; fold signs and Nadeau--Bengio $p_{\\mathrm{NB}}$, $\\mathrm{df}=4$):}} \\\\",
+        ]
+        nb_map = {
+            "CAL-SWITCH-Shrink": "Shrink_vs_ShrinkZ2",
+            "CAL-SWITCH-ZeroTgt": "ZeroTgt_vs_ZeroTgtZ2",
+            "CAL-SWITCH-LODO": "LODO_vs_LODOZ2",
+        }
+        for ls in ("1.0", "2.0"):
+            for cname, clbl in (
+                ("CAL-SWITCH-Shrink", "Shrink"),
+                ("CAL-SWITCH-ZeroTgt", "ZeroTgt"),
+                ("CAL-SWITCH-LODO", "LODO"),
+            ):
+                r = zab["cv5"][ls][cname]
+                nb = cnb.get(ls, {}).get(nb_map[cname], {})
+                fstr = f"({nb.get('n_pos_folds', 0)}+/{nb.get('n_neg_folds', 0)}-)"
+                t.append(
+                    f"cv5,$\\lambda{{=}}{ls}$ & {clbl} & {fmt_s(r['u_z5'], 3)} & {fmt_s(r['u_z2'], 3)} & "
+                    f"{100*r['mean_diff']:+.1f}\\,{fstr} & {nb.get('p_nb', 1.0):.4f} \\\\"
+                )
         t += [
             "\\midrule",
             "\\multicolumn{6}{@{}l}{\\emph{Per-suite \\texttt{Shrink} ($\\lambda{=}1.0/2.0$):}} \\\\",
@@ -916,6 +948,59 @@ def write_tables(d: dict, tab_dir: Path):
         t += ["\\bottomrule", "\\end{tabular}}"]
         (tab_dir / "tab_s2_causal_bcb.tex").write_text("\n".join(t) + "\n")
 
+    sca = d.get("stratum_counts_audit")
+    pfa = d.get("pddl_floor_mechanism_audit")
+    vcl = d.get("v11_clean_laundering_sensitivity")
+    if sca and pfa:
+        t = [
+            "{\\fontsize{6.8}{8.1}\\selectfont\\setlength{\\tabcolsep}{2.4pt}",
+            "\\begin{tabular}{@{}lrrrrr@{}}",
+            "\\toprule",
+            "Slice / Metric & \\texttt{ACCEPTED} & \\texttt{struct\\_syn} & \\texttt{assert\\_sem} & \\texttt{incomp\\_to} & \\texttt{lowconf} \\\\",
+            "\\midrule",
+        ]
+        st_cols = ("ACCEPTED", "structural_syntax", "assertion_semantic", "incomplete_timeout", "lowconf_reject")
+        for sk in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
+            row = sca["by_suite"][sk]
+            t.append(f"{SUITE_SHORT[sk]} ($N=600$) & " + " & ".join(str(row[c]) for c in st_cols) + " \\\\")
+        t.append("\\midrule")
+        for tk, tlbl in (("A_open_weight_cc_by_4", "Tier A Local ($N=1{,}000$)"), ("B_closed_api_eval_only", "Tier B API ($N=2{,}000$)")):
+            row = sca["by_tier"][tk]
+            t.append(f"{tlbl} & " + " & ".join(str(row[c]) for c in st_cols) + " \\\\")
+        tot = sca["total"]
+        t.append("\\textbf{All 5 Suites ($N=3{,}000$)} & " + " & ".join(str(tot[c]) for c in st_cols) + " \\\\")
+        sp = sca["half5050_cal_cell_sparsity"]
+        t.append("\\midrule")
+        t.append("\\texttt{half5050} Cal Zero Cells ($/30$) & " + " & ".join(str(sp[c]["zero_cells"]) for c in st_cols) + " \\\\")
+        t.append("\\texttt{half5050} Cal $<5$ Cells ($/30$) & " + " & ".join(str(sp[c]["lt5_cells"]) for c in st_cols) + " \\\\")
+        t.append("\\texttt{half5050} Cal Median $N_z$ & " + " & ".join(f"{sp[c]['median']:.1f}" for c in st_cols) + " \\\\")
+        t += [
+            "\\midrule",
+            "\\multicolumn{6}{@{}l}{\\emph{Panel B: PDDL 0/100 Failure Mechanism Diagnosis ($v_{\\mathrm{pass}}=0, Y=0$, token caps) and \\texttt{v1.1.0} Clean Laundering:}} \\\\",
+            "Model $|$ Suite (Cap) & \\texttt{v1\\_schema} (R0) & Med Tok & R0 Near Cap & REP[0] Near Cap & Notes \\\\",
+            "\\midrule",
+        ]
+        for p in pfa:
+            mlbl = MODEL_SHORT.get(p["model"], p["model"]).replace(" (A)", "").replace(" (B)", "")
+            slbl = SUITE_SHORT.get(p["suite"], p["suite"])
+            note = "truncation-bound" if p["os_near_cap"] >= 50 else "below-cap schema"
+            t.append(
+                f"{mlbl} $|$ {slbl} ({p['cap']}) & {p['os_v1_schema']}/100 & {p['os_median_tokens']} & "
+                f"{p['os_near_cap']}/100 & {p['rep1_near_cap']}/100 & {note} \\\\"
+            )
+        if vcl:
+            t.append("\\midrule")
+            for k_lbl, disp_lbl in (("Clean_26_excl_TierA_PDDL", "\\texttt{Clean-26} (excl.\\ 4 Tier~A PDDL)"), ("NonFloor_23_excl_7_zero", "\\texttt{NonFloor-23} (excl.\\ 7 floor cells)")):
+                r = vcl[k_lbl]
+                ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
+                t.append(
+                    f"\\multicolumn{{2}}{{@{{}}l}}{{{disp_lbl}, $n_D={r['n_D']}$ ({r['n_clusters']} cl.)}} & "
+                    f"\\texttt{{REP}} {fmt_pct(r['L_REP'],1)} & \\texttt{{RED}} {fmt_pct(r['L_RED'],1)} & "
+                    f"{100*r['mean_diff']:+.2f}\\,pp & {ci}, $p{fmt_p_math(r['p_perm_cluster'])}$ \\\\"
+                )
+        t += ["\\bottomrule", "\\end{tabular}}"]
+        (tab_dir / "tab_s2_stratum_pddl.tex").write_text("\n".join(t) + "\n")
+
 
 def save_fig(fig, fig_dir: Path, name: str):
     fig.savefig(fig_dir / f"{name}.pdf", bbox_inches="tight")
@@ -943,7 +1028,7 @@ def make_figures(d: dict, fig_dir: Path):
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels, fontsize=8.0)
     ax1.set_ylabel("Error Laundering Rate on $D$ (%)")
-    ax1.set_title("(a) Capability- & Archetype-Dependent Laundering")
+    ax1.set_title("(a) Tier- & Archetype-Dependent Laundering")
     ymax1 = max(y_rep + y_red + y_rv + [30]) * 1.24
     ax1.set_ylim(0, ymax1)
     ax1.text(0.5, ymax1 * 0.94, "Model Tiers", ha="center", va="top", fontsize=7.6, style="italic", color=PAL["slate"])
@@ -960,9 +1045,9 @@ def make_figures(d: dict, fig_dir: Path):
     ax2.fill_between(ks, rep_k, red_k, color=PAL["sky"], alpha=0.18)
     ax2.set_xticks(ks)
     ax2.set_xticklabels([f"$k={k}$\n(prec {p:.1f}%)" for k, p in zip(ks, p_k)])
-    ax2.set_xlabel("Visible Unit Tests $k$ (BigCodeBench)")
+    ax2.set_xlabel("Visible Unit Tests $k$ (BigCodeBench, Post-Hoc Re-Gated)")
     ax2.set_ylabel("Laundering Rate on Matched $D$ (%)")
-    ax2.set_title("(b) Verifier-Strength Sensitivity Sweep")
+    ax2.set_title("(b) Post-Hoc Re-Gated Verifier Sweep")
     ax2.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper right")
     ax2.set_ylim(0, max(rep_k + red_k + [15]) * 1.22)
     fig.tight_layout()
@@ -1024,16 +1109,16 @@ def make_figures(d: dict, fig_dir: Path):
     ]
     # Tuned non-overlapping label offsets in display points with crisp leader lines
     offs_1 = {
-        "Shrink": (12, 10), "SPLIT+REP (Cell)": (-88, 12), "Bet (OS-G, |Z|=2)": (-62, 14),
-        "Bet (REP-2, |Z|=2)": (24, 8), "ZT+Bet": (-58, -18), "Abst-EmpBern": (-68, 2),
-        "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (24, -15), "RED-3": (-14, -20), "RED-2": (20, -4),
-        "REP-2": (24, -4), "REP->RED": (24, -26), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
+        "Shrink": (-22, 18), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-62, 14),
+        "Bet (REP-2, |Z|=2)": (34, 14), "ZT+Bet": (-58, -18), "Abst-EmpBern": (-68, 2),
+        "SPLIT-EmpBayes": (-26, -24), "ARR-FP": (28, -12), "RED-3": (-14, -20), "RED-2": (20, -4),
+        "REP-2": (30, -1), "REP->RED": (24, -28), "SR-Gate": (-60, 4), "OS-Gate": (14, -14), "ABSTAIN": (8, 5),
     }
     offs_2 = {
-        "Shrink": (12, 8), "SPLIT+REP (Cell)": (-88, 12), "Bet (OS-G, |Z|=2)": (-58, 14),
-        "Bet (REP-2, |Z|=2)": (18, 16), "ZT+Bet": (-52, 6), "Abst-EmpBern": (-68, 2),
-        "SPLIT-EmpBayes": (-38, -22), "ARR-FP": (24, -8), "RED-3": (-14, -20), "RED-2": (10, -18),
-        "REP-2": (24, 4), "REP->RED": (22, -16), "SR-Gate": (-62, -6), "OS-Gate": (14, -12), "ABSTAIN": (8, 5),
+        "Shrink": (-12, 16), "SPLIT+REP (Cell)": (-92, 8), "Bet (OS-G, |Z|=2)": (-58, 14),
+        "Bet (REP-2, |Z|=2)": (30, 18), "ZT+Bet": (-52, 6), "Abst-EmpBern": (-68, 2),
+        "SPLIT-EmpBayes": (-38, -22), "ARR-FP": (28, -12), "RED-3": (-14, -20), "RED-2": (10, -18),
+        "REP-2": (30, 0), "REP->RED": (20, -24), "SR-Gate": (-62, -6), "OS-Gate": (14, -12), "ABSTAIN": (8, 5),
     }
     for ax, ls, offs, ttl in [
         (axes[0], "1.0", offs_1, "(a) Frozen Test Split ($\\lambda=1.0$, $M_{\\mathrm{test}}=250$)"),

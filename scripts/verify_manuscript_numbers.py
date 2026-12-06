@@ -73,12 +73,17 @@ def check_macros_parity(results: dict, macros_path: Path, errors: list):
         for pk, ptag in (
             ("Shrink_vs_REP2", "ShVsRepTwo"),
             ("Shrink_vs_SplitRepCell", "ShVsSplitRepCell"),
+            ("ZeroTgt_vs_ZeroTgtZ2", "ZtVsZtZtwo"),
             ("BetRep2Z2_vs_REP2", "BetRepZtwoVsRepTwo"),
             ("BetOsgS30_vs_OSG", "BetSimVsOsg"),
         ):
             mkey = f"CvNb{ltag_nb}{ptag}PRaw"
             if pk in cnb.get(ls_nb, {}) and mkey in macros:
                 checks[mkey] = f"{cnb[ls_nb][pk]['p_nb']:.4f}"
+    vcl = results.get("v11_clean_laundering_sensitivity", {})
+    for key_lbl, mpref in (("Clean_26_excl_TierA_PDDL", "CleanTwoSix"), ("NonFloor_23_excl_7_zero", "NonFloorTwoThree")):
+        if key_lbl in vcl and f"{mpref}DiffPP" in macros:
+            checks[f"{mpref}DiffPP"] = f"{100*vcl[key_lbl]['mean_diff']:+.2f}~pp"
     for k, exp in checks.items():
         if k not in macros:
             continue

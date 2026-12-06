@@ -25,7 +25,7 @@ import argparse
 import gzip
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 import numpy as np
 
@@ -555,7 +555,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             eb_cons_dom[s] = dom_cons
             eb_26_dom[s] = dom_26
 
-            # Corollary 3.1 ABSTAIN-Gate-EB on ACCEPTED (exact range B_abst = 1 + lam)
+            # Corollary 2.1 ABSTAIN-Gate-EB on ACCEPTED (exact range B_abst = 1 + lam)
             D_ab = np.array([
                 float(np.mean([
                     (0.0 - utility(rows[i], pi0, lam)) if state_fn(rows[i]) == "ACCEPTED" else 0.0
@@ -582,8 +582,8 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                     "cal_switch_eb_exact26_accepted": dom_26["ACCEPTED"],
                 }
 
-        # (B2) Per-cell (|M|=1): Corollary 3.1 ABSTAIN-Gate-EB, Tightened |Z|=2 Maurer-Pontil EB,
-        #      Exact Theorem 3B Betting E-Value Gates (delta/7 single-deploy & delta/210 Simul-30, plus ABSTAIN-Gate-Bet Simul-30),
+        # (B2) Per-cell (|M|=1): Corollary 2.1 ABSTAIN-Gate-EB, Tightened |Z|=2 Maurer-Pontil EB,
+        #      Exact Theorem 3 Betting E-Value Gates (delta/7 single-deploy & delta/210 Simul-30, plus ABSTAIN-Gate-Bet Simul-30),
         #      and fair Per-Cell |Z|=1 SPLIT-EB+REP
         tr_by_cell = defaultdict(list)
         for i in tr_idx:
@@ -604,7 +604,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
         split_bet_rep2_sim30_cell = {}
         split_eb_rep_cell = {}
         L_tight_mp = math.log(2.0 * 7.0 / delta)  # 1-sided safety over M_eff=7 binary pairs
-        L_abst_30_cell = math.log(2.0 * 30.0 / delta)  # Corollary 3.1 simultaneous 30-cell control
+        L_abst_30_cell = math.log(2.0 * 30.0 / delta)  # Corollary 2.1 simultaneous 30-cell control
         for (m, s), idxs in tr_by_cell.items():
             # Fair per-cell |Z|=1 SPLIT-EB+REP (shrunk toward domain mean with m0=4.0, zero stratum context)
             best_c_sr, best_c_srv = pi0, -1e9
@@ -788,7 +788,7 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             # 3. LODO
             act_lodo = lodo_pol[(s, st)]
 
-            # 4. Certified Gates (Maurer-Pontil + Theorem 3B Betting E-Value Gates)
+            # 4. Certified Gates (Maurer-Pontil + Theorem 3 Betting E-Value Gates)
             act_ab1 = abst_1_dom[s] if st == "ACCEPTED" else pi0
             act_abD = abst_D_dom[s] if st == "ACCEPTED" else pi0
             act_abC = abst_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
@@ -1547,6 +1547,9 @@ def eval_cv5_nadeau_bengio_and_bet_deficits(rows, delta: float = 0.05):
     for lam in (0.0, 0.5, 1.0, 2.0):
         ls = str(lam)
         ev_rows, res_cv, _ = eval_all_policies_and_controllers(rows, lam=lam, split_mode="cv5")
+        ev_rows_z2, res_cv_z2, _ = eval_all_policies_and_controllers(
+            rows, lam=lam, split_mode="cv5", strata=("ACCEPTED", "REJECTED"), state_fn=binary_state
+        )
         folds = np.array([r["cv5_fold"] for r in ev_rows])
         u_rep2 = np.array([utility(r, "REP-2", lam) for r in ev_rows], dtype=float)
         u_osg = np.array([utility(r, "OS-Gate", lam) for r in ev_rows], dtype=float)
@@ -1556,6 +1559,8 @@ def eval_cv5_nadeau_bengio_and_bet_deficits(rows, delta: float = 0.05):
             ("SplitRepCell_vs_REP2", np.array(res_cv["SPLIT-EB+REP-Cell"]["u"], dtype=float) - u_rep2),
             ("Shrink_vs_SplitRepCell", np.array(res_cv["CAL-SWITCH-Shrink"]["u"], dtype=float) - np.array(res_cv["SPLIT-EB+REP-Cell"]["u"], dtype=float)),
             ("Shrink_vs_ShrinkZ2", np.array(res_cv["CAL-SWITCH-Shrink"]["u"], dtype=float) - np.array(res_cv["CAL-SWITCH-Shrink-Z2"]["u"], dtype=float)),
+            ("ZeroTgt_vs_ZeroTgtZ2", np.array(res_cv["CAL-SWITCH-ZeroTgt"]["u"], dtype=float) - np.array(res_cv_z2["CAL-SWITCH-ZeroTgt"]["u"], dtype=float)),
+            ("LODO_vs_LODOZ2", np.array(res_cv["CAL-SWITCH-LODO"]["u"], dtype=float) - np.array(res_cv_z2["CAL-SWITCH-LODO"]["u"], dtype=float)),
             ("BetRep2Z2_vs_REP2", np.array(res_cv["CAL-SWITCH-Bet-REP2-Z2"]["u"], dtype=float) - u_rep2),
             ("SplitBetRep2S30_vs_REP2", np.array(res_cv["SPLIT-Bet+REP-REP2-Simul30"]["u"], dtype=float) - u_rep2),
             ("BetRep2S30_vs_REP2", np.array(res_cv["CAL-SWITCH-Bet-REP2-Simul30"]["u"], dtype=float) - u_rep2),
@@ -1640,7 +1645,91 @@ def eval_cv5_nadeau_bengio_and_bet_deficits(rows, delta: float = 0.05):
             "rejected_cert_7": bool(betting_evalue_certifies(ds_rej, -1.0, 2.0, delta / 7.0)),
         })
     deficits_audit["qwen_math_lam2_pooling_folds"] = q_folds
-    return cv5_nb, deficits_audit
+
+    # Empirical observable stratum frequencies N_z (overall, by suite, by tier, and half5050 cal cell sparsity)
+    strata_ord = ("ACCEPTED", "structural_syntax", "assertion_semantic", "incomplete_timeout", "lowconf_reject")
+    st_tot = Counter()
+    st_suite = defaultdict(Counter)
+    st_tier = defaultdict(Counter)
+    st_cell_cal = defaultdict(Counter)
+    for r in rows:
+        z = coarse_state(r)
+        st_tot[z] += 1
+        st_suite[r["suite"]][z] += 1
+        st_tier[r["tier"]][z] += 1
+        if r["split_5050"] == "cal":
+            st_cell_cal[(r["model"], r["suite"])][z] += 1
+    stratum_audit = {
+        "total": {z: int(st_tot[z]) for z in strata_ord},
+        "by_suite": {s: {z: int(st_suite[s][z]) for z in strata_ord} for s in SUITE_ORDER},
+        "by_tier": {t: {z: int(st_tier[t][z]) for z in strata_ord} for t in sorted(st_tier.keys())},
+        "half5050_cal_cell_sparsity": {
+            z: {
+                "zero_cells": int(sum(1 for c in sorted(st_cell_cal.keys()) if st_cell_cal[c][z] == 0)),
+                "lt5_cells": int(sum(1 for c in sorted(st_cell_cal.keys()) if st_cell_cal[c][z] < 5)),
+                "median": float(np.median([st_cell_cal[c][z] for c in sorted(st_cell_cal.keys())])),
+                "max": int(max(st_cell_cal[c][z] for c in sorted(st_cell_cal.keys()))),
+            }
+            for z in strata_ord
+        },
+    }
+
+    # Tier A & Claude Haiku PDDL failure mechanism diagnosis (err_class and near-cap truncation)
+    pddl_audit = []
+    for m in ("qwen2.5-7b-instruct", "phi-4-mini-instruct", "claude-haiku-4-5"):
+        cap = 1000 if m in ("qwen2.5-7b-instruct", "phi-4-mini-instruct") else 1300
+        for s in ("pddl_explicit", "pddl_abstract"):
+            sub = [r for r in rows if r["model"] == m and r["suite"] == s]
+            os_ec = Counter(r["os"]["err_class"] for r in sub)
+            os_toks = [r["os"].get("completion_tokens", 0) or 0 for r in sub]
+            rep1_ec = Counter(r["rep"][0]["err_class"] for r in sub if r.get("rep"))
+            rep1_toks = [r["rep"][0].get("completion_tokens", 0) or 0 for r in sub if r.get("rep")]
+            pddl_audit.append({
+                "model": m,
+                "suite": s,
+                "cap": cap,
+                "os_v_pass": int(sum(1 for r in sub if r["os"]["v_pass"])),
+                "os_y_gold": int(sum(1 for r in sub if r["os"]["y_gold"])),
+                "os_v1_schema": int(os_ec.get("v1_schema", 0)),
+                "os_median_tokens": int(round(float(np.median(os_toks)))),
+                "os_max_tokens": int(max(os_toks)),
+                "os_near_cap": int(sum(1 for tk in os_toks if tk >= cap - 15)),
+                "rep1_v1_schema": int(rep1_ec.get("v1_schema", 0)),
+                "rep1_near_cap": int(sum(1 for tk in rep1_toks if tk >= cap - 15)),
+            })
+
+    # v1.1.0-consistent clean subsets (retaining fixed gemini-2.5-flash | math_xfam)
+    floor4 = {
+        ("qwen2.5-7b-instruct", "pddl_explicit"),
+        ("qwen2.5-7b-instruct", "pddl_abstract"),
+        ("phi-4-mini-instruct", "pddl_explicit"),
+        ("phi-4-mini-instruct", "pddl_abstract"),
+    }
+    floor7 = floor4 | {
+        ("phi-4-mini-instruct", "math_xfam"),
+        ("claude-haiku-4-5", "pddl_explicit"),
+        ("claude-haiku-4-5", "pddl_abstract"),
+    }
+    v11_clean_sens = {}
+    for key_lbl, excl in (("Clean_26_excl_TierA_PDDL", floor4), ("NonFloor_23_excl_7_zero", floor7)):
+        d_sub = [
+            r for r in rows
+            if (r["model"], r["suite"]) not in excl and not r["os"]["v_pass"] and not r["os"]["y_gold"]
+        ]
+        l_rep = np.array([outcome(r, "REP-2")[2] for r in d_sub], dtype=float)
+        l_red = np.array([outcome(r, "RED-2")[2] for r in d_sub], dtype=float)
+        st = cluster_paired_stats(d_sub, l_rep, l_red, B_boot=4000, B_perm=100000, seed=20261127)
+        v11_clean_sens[key_lbl] = {
+            "n_D": len(d_sub),
+            "n_clusters": st["n_clusters"],
+            "L_REP": round(float(l_rep.mean()), 4),
+            "L_RED": round(float(l_red.mean()), 4),
+            "mean_diff": st["mean_diff"],
+            "ci95_cluster": st["ci95_cluster"],
+            "p_perm_cluster": st["p_perm_cluster"],
+        }
+
+    return cv5_nb, deficits_audit, stratum_audit, pddl_audit, v11_clean_sens
 
 
 def main():
@@ -1662,11 +1751,14 @@ def main():
     if args.append_cv5_nb:
         out_p = Path(args.out)
         obj = json.loads(out_p.read_text())
-        cv5_nb, deficits_audit = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
+        cv5_nb, deficits_audit, stratum_audit, pddl_audit, v11_clean_sens = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
         obj["cv5_nadeau_bengio"] = cv5_nb
         obj["bet_realized_deficits_audit"] = deficits_audit
+        obj["stratum_counts_audit"] = stratum_audit
+        obj["pddl_floor_mechanism_audit"] = pddl_audit
+        obj["v11_clean_laundering_sensitivity"] = v11_clean_sens
         out_p.write_text(json.dumps(obj, indent=2))
-        print(f"Injected cv5_nadeau_bengio and bet_realized_deficits_audit -> {out_p}")
+        print(f"Injected cv5_nadeau_bengio, bet_realized_deficits_audit, stratum_counts_audit, pddl_floor_mechanism_audit, and v11_clean_laundering_sensitivity -> {out_p}")
         return
     unique_probs = sorted({(r["suite"], r["task_id"]) for r in rows})
     models_present = sorted({r["model"] for r in rows}, key=lambda x: MODEL_ORDER.index(x))
@@ -2069,7 +2161,7 @@ def main():
     math_parse_audit = eval_math_parse_error_audit(rows)
     shrink_sens = eval_shrink_hyperparam_sensitivity(rows)
     compute_sens = eval_compute_cost_sensitivity(eval_results)
-    cv5_nb, deficits_audit = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
+    cv5_nb, deficits_audit, stratum_audit, pddl_audit, v11_clean_sens = eval_cv5_nadeau_bengio_and_bet_deficits(rows)
     followup_audits = {}
     root_dir = Path(args.out).resolve().parent.parent
     causal_p = root_dir / "outputs" / "causal_bcb_k_summary.json"
@@ -2127,6 +2219,9 @@ def main():
         "compute_cost_sensitivity": compute_sens,
         "cv5_nadeau_bengio": cv5_nb,
         "bet_realized_deficits_audit": deficits_audit,
+        "stratum_counts_audit": stratum_audit,
+        "pddl_floor_mechanism_audit": pddl_audit,
+        "v11_clean_laundering_sensitivity": v11_clean_sens,
         "followup_audits": followup_audits,
     }
     out_p = Path(args.out)
