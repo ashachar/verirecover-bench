@@ -1367,29 +1367,36 @@ def eval_math_fail_closed_counterfactual(rows):
 
 
 def eval_math_parse_error_audit(rows):
-    """Exact strict fail-closed math_xfam parse_error denominators across steps and live critic API calls."""
+    """Exact non-aliased strict fail-closed math_xfam parse_error denominators across unique steps and live critic API calls."""
     evaluated_steps = 0
     verifier_calls = 0
+    skipped_steps = 0
     parse_errors = 0
     for r in rows:
         if r["suite"] != "math_xfam":
             continue
-        steps = [r.get("os"), r.get("sr1"), r.get("repred_r2")]
-        for k in ("rep", "rv", "red"):
-            v = r.get(k)
-            if isinstance(v, list):
-                steps.extend(v)
+        os_s = r.get("os")
+        steps = [os_s, r.get("sr1")]
+        if not (isinstance(os_s, dict) and os_s.get("v_pass")):
+            for k in ("rep", "rv", "red"):
+                v = r.get(k)
+                if isinstance(v, list):
+                    steps.extend(v)
         for st in steps:
             if not isinstance(st, dict) or "v_pass" not in st:
                 continue
             evaluated_steps += 1
-            if st.get("v_tokens_out", 0) or st.get("v_latency_ms", 0) or st.get("err_class") == "parse_error":
+            if st.get("v_tokens", 0) or st.get("v_latency_ms", 0) or st.get("err_class") == "parse_error":
                 verifier_calls += 1
                 if st.get("err_class") == "parse_error":
                     parse_errors += 1
+            else:
+                skipped_steps += 1
     return {
         "total_evaluated_steps": evaluated_steps,
         "total_verifier_llm_calls": verifier_calls,
+        "skipped_prefilter_steps": skipped_steps,
+        "skipped_prefilter_rate": round(skipped_steps / max(evaluated_steps, 1), 4),
         "parse_error_count": parse_errors,
         "parse_error_rate_steps": round(parse_errors / max(evaluated_steps, 1), 4),
         "parse_error_rate_calls": round(parse_errors / max(verifier_calls, 1), 4),
@@ -1929,17 +1936,29 @@ def main():
 
     hazards = {"ALL_SUITES": _haz(rows), **{s: _haz([r for r in rows if r["suite"] == s]) for s in SUITE_ORDER}}
 
-    # 4. Main Policy & Controller Evaluations (half5050 frozen + cv5) + Healthy-4 + Tier A/B slices
+    # 4. Main Policy & Controller Evaluations (half5050 frozen + cv5) + Healthy-4 + Tier A/B + NonFloor-23 slices
     eval_results = {}
     healthy4_results = {}
     tier_results = {}
+    nonfloor23_results = {}
     abstain_cal_half5050 = {}
     per_domain_eval = {}
+
+    floor7_cells = {
+        ("qwen2.5-7b-instruct", "pddl_explicit"),
+        ("qwen2.5-7b-instruct", "pddl_abstract"),
+        ("phi-4-mini-instruct", "pddl_explicit"),
+        ("phi-4-mini-instruct", "pddl_abstract"),
+        ("phi-4-mini-instruct", "math_xfam"),
+        ("claude-haiku-4-5", "pddl_explicit"),
+        ("claude-haiku-4-5", "pddl_abstract"),
+    }
 
     for mode in ("half5050", "cv5"):
         eval_results[mode] = {}
         healthy4_results[mode] = {}
         tier_results[mode] = {}
+        nonfloor23_results[mode] = {}
         per_domain_eval[mode] = {}
         global_p_ctrl = {cn: {} for cn in (
             "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
@@ -2099,6 +2118,20 @@ def main():
                     **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in t_idx])), 4) for pol in ("OS-Ship", "OS-Gate", "SR-Gate", "REP-2", "RED-2", "RED-3", "REP->RED", "SPLIT-EB", "ARR-FixedPoint", "ABSTAIN")},
                 }
 
+            # NonFloor-23 slice (excluding 4 Tier A 0/100 PDDL, phi-4-mini|math_xfam 1/100, and 2 Haiku near-zero PDDL cells)
+            nf_idx = [i for i, r in enumerate(erows) if (r["model"], r["suite"]) not in floor7_cells]
+            nonfloor23_results[mode][str(lam)] = {
+                "n_instances": len(nf_idx),
+                **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in nf_idx])), 4) for cn in (
+                    "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
+                    "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                    "CAL-SWITCH-Bet-REP2-Z2", "CAL-SWITCH-Bet-REP2-Simul30",
+                    "SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP-REP2-Simul30",
+                    "SPLIT-EB+REP-Cell",
+                )},
+                **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in nf_idx])), 4) for pol in ("OS-Gate", "REP-2", "RED-2", "REP->RED", "SPLIT-EB", "ARR-FixedPoint", "ABSTAIN")},
+            }
+
         # Global 56-test Holm across 4 lambdas x 14 baselines
         g_holm = {cn: apply_holm(pd) for cn, pd in global_p_ctrl.items()}
         for lam_s, entry in raw_tables.items():
@@ -2206,6 +2239,7 @@ def main():
         "per_domain_evaluations": per_domain_eval,
         "healthy4_excl_pddl_abstract": healthy4_results,
         "tier_a_vs_tier_b_evaluations": tier_results,
+        "nonfloor23_controller_evaluations": nonfloor23_results,
         "abstain_gate_eb_half5050_cal_decisions": abstain_cal_half5050,
         "eb_activation_curve_single_model": eb_curve,
         "math_xfam_verifier_transfer_ablation": math_ver_ablation,

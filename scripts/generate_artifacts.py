@@ -374,6 +374,10 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, ext
         add("MathParseErrStepPct", f"{100*mpa['parse_error_rate_steps']:.2f}\\%")
         add("MathVerifierCalls", f"{mpa['total_verifier_llm_calls']:,}")
         add("MathParseErrCallPct", f"{100*mpa['parse_error_rate_calls']:.2f}\\%")
+        sk_steps = mpa.get("skipped_prefilter_steps", mpa["total_evaluated_steps"] - mpa["total_verifier_llm_calls"])
+        sk_rate = mpa.get("skipped_prefilter_rate", sk_steps / max(mpa["total_evaluated_steps"], 1))
+        add("MathSkippedSteps", f"{sk_steps:,}")
+        add("MathSkippedPct", f"{100*sk_rate:.1f}\\%")
 
     zab = d.get("z_granularity_ablation", {})
     if zab:
@@ -490,6 +494,26 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, ext
             add(f"{mpref}DiffPP", f"{100*r['mean_diff']:+.2f}~pp")
             add(f"{mpref}P", fmt_p_math(r["p_perm_cluster"]))
 
+    tb_eval = d.get("tier_a_vs_tier_b_evaluations", {})
+    nf_eval = d.get("nonfloor23_controller_evaluations", {})
+    slice_ctrls = (
+        ("CAL-SWITCH-Shrink", "Sh"),
+        ("CAL-SWITCH-Shrink-Z2", "ShZtwo"),
+        ("SPLIT-EB+REP-Cell", "SplitRepCell"),
+        ("REP-2", "RepTwo"),
+        ("CAL-SWITCH-Bet-REP2-Z2", "BetRepZtwo"),
+    )
+    for mode_s, mtag_s in (("half5050", "Half"), ("cv5", "Cv")):
+        for ls_s, ltag_s in (("1.0", "One"), ("2.0", "Two")):
+            tb_row = tb_eval.get(mode_s, {}).get(ls_s, {}).get("Tier_B_ClosedAPI", {})
+            for ck, ctag in slice_ctrls:
+                if ck in tb_row:
+                    add(f"Tb{mtag_s}{ltag_s}{ctag}U", fmt_s(tb_row[ck]))
+            nf_row = nf_eval.get(mode_s, {}).get(ls_s, {})
+            for ck, ctag in slice_ctrls:
+                if ck in nf_row:
+                    add(f"Nf{mtag_s}{ltag_s}{ctag}U", fmt_s(nf_row[ck]))
+
     out_path.write_text("\n".join(lines) + "\n")
 
 
@@ -563,6 +587,7 @@ def write_tables(d: dict, tab_dir: Path):
             "\\toprule",
             "Policy / Controller & $\\lambda{=}0$($C$) & $\\lambda{=}.5$($C$) & $\\lambda{=}1$($C$) & $\\lambda{=}2$($C$) & Sh$-$Row($\\lambda{=}1$) & Sh$-$Row($\\lambda{=}2$) \\\\",
             "\\midrule",
+            "\\multicolumn{7}{@{}l}{\\emph{Adaptive controllers (right two columns report unadjusted $p_{\\mathrm{perm}}$ vs.\\ \\texttt{Shrink}):}} \\\\",
         ]
         ctrl_rows = [
             ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink}($Z_5$)"),
@@ -600,6 +625,7 @@ def write_tables(d: dict, tab_dir: Path):
                 c2 = "--"
             tt.append(f"{lbl} & {' & '.join(vals)} & {c1} & {c2} \\\\")
         tt.append("\\midrule")
+        tt.append("\\multicolumn{7}{@{}l}{\\emph{Pre-specified 14 baselines (right two columns report Holm-56 adjusted $p_{G56}^{\\dagger}$, floor $0.00056$):}} \\\\")
         base_order = [
             "OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate",
             "REP-1", "REP-2", "RV-2", "RED-1", "RED-2", "RED-3",
@@ -611,22 +637,25 @@ def write_tables(d: dict, tab_dir: Path):
             c2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
             ci1 = f"[{c1['ci95_cluster'][0]:+.2f},{c1['ci95_cluster'][1]:+.2f}]"
             ci2 = f"[{c2['ci95_cluster'][0]:+.2f},{c2['ci95_cluster'][1]:+.2f}]"
-            s1 = f"{fmt_s(c1['mean_diff'], 2)}\\,{ci1}\\,({fmt_p(c1['p_holm_global56']).replace(' ', '')})"
-            s2 = f"{fmt_s(c2['mean_diff'], 2)}\\,{ci2}\\,({fmt_p(c2['p_holm_global56']).replace(' ', '')})"
+            s1 = f"{fmt_s(c1['mean_diff'], 2)}\\,{ci1}\\,({fmt_p(c1['p_holm_global56']).replace(' ', '')}$^{{\\dagger}}$)"
+            s2 = f"{fmt_s(c2['mean_diff'], 2)}\\,{ci2}\\,({fmt_p(c2['p_holm_global56']).replace(' ', '')}$^{{\\dagger}}$)"
             disp_pol = "SPLIT-EmpBayes" if pol == "SPLIT-EB" else pol
             tt.append(f"\\texttt{{{tex_escape(disp_pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
-        if "SPLIT-EB+REP-Cell" in h_ev["1.0"]["controllers"]:
+        has_cell = "SPLIT-EB+REP-Cell" in h_ev["1.0"]["controllers"]
+        has_pool = "posthoc_baselines" in h_ev["1.0"] and "SPLIT-EB+REP" in h_ev["1.0"]["posthoc_baselines"]
+        if has_cell or has_pool:
+            tt += [
+                "\\midrule",
+                "\\multicolumn{7}{@{}l}{\\emph{Compact $|\\mathcal{Z}|=1$ \\texttt{SPLIT+REP} comparators (unadjusted $p_{\\text{perm}}$ vs.\\ \\texttt{Shrink}):}} \\\\",
+            ]
+        if has_cell:
             vals_sp = [f"{fmt_s(h_ev[ls]['controllers']['SPLIT-EB+REP-Cell']['utility'], 2)}\\,({h_ev[ls]['controllers']['SPLIT-EB+REP-Cell']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
             cr1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
             cr2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
             sr1 = f"{fmt_s(cr1['mean_diff'], 2)}\\,[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
             sr2 = f"{fmt_s(cr2['mean_diff'], 2)}\\,[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]\\,({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
             tt.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ cell) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
-        if "posthoc_baselines" in h_ev["1.0"] and "SPLIT-EB+REP" in h_ev["1.0"]["posthoc_baselines"]:
-            tt += [
-                "\\midrule",
-                "\\multicolumn{7}{@{}l}{\\emph{Post-hoc global-pool empirical comparator (unadjusted $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
-            ]
+        if has_pool:
             vals_sp = [f"{fmt_s(h_ev[ls]['posthoc_baselines']['SPLIT-EB+REP']['utility'], 2)}\\,({h_ev[ls]['posthoc_baselines']['SPLIT-EB+REP']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
             cr1 = h_ev["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
             cr2 = h_ev["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
@@ -977,7 +1006,7 @@ def write_tables(d: dict, tab_dir: Path):
         t += [
             "\\midrule",
             "\\multicolumn{6}{@{}l}{\\emph{Panel B: PDDL 0/100 Failure Mechanism Diagnosis ($v_{\\mathrm{pass}}=0, Y=0$, token caps) and \\texttt{v1.1.0} Clean Laundering:}} \\\\",
-            "Model $|$ Suite (Cap) & \\texttt{v1\\_schema} (R0) & Med Tok & R0 Near Cap & REP[0] Near Cap & Notes \\\\",
+            "Model\\,|\\,Suite (Cap) & \\texttt{v1\\_schema} (R0) & Med Tok & R0 Near Cap & REP[0] Near Cap & Notes \\\\",
             "\\midrule",
         ]
         for p in pfa:
@@ -985,7 +1014,7 @@ def write_tables(d: dict, tab_dir: Path):
             slbl = SUITE_SHORT.get(p["suite"], p["suite"])
             note = "truncation-bound" if p["os_near_cap"] >= 50 else "below-cap schema"
             t.append(
-                f"{mlbl} $|$ {slbl} ({p['cap']}) & {p['os_v1_schema']}/100 & {p['os_median_tokens']} & "
+                f"{mlbl}\\,|\\,{slbl} ({p['cap']}) & {p['os_v1_schema']}/100 & {p['os_median_tokens']} & "
                 f"{p['os_near_cap']}/100 & {p['rep1_near_cap']}/100 & {note} \\\\"
             )
         if vcl:
