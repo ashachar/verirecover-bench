@@ -1,4 +1,4 @@
-# verirecover-eval (v1.0.0, Apache-2.0)
+# verirecover-eval (v1.1.0, Apache-2.0)
 
 Official reproducible evaluation harness for **VeriRecover-Bench** (*When to Repair, When to Redraw, and When to Abstain*).
 
@@ -13,4 +13,4 @@ verirecover-eval --tier-a ../verirecover_tier_a_cc_by_4.jsonl.gz \
 ```
 
 ## Optional Upstream Problem Text Fetcher (Pinned Revisions + SHA-256 Verified)
-To re-run live LLM inference on fresh models, install optional fetch dependencies (`pip install -e '.[fetch]'`) and run `scripts/fetch_upstream.py` (v1.0.0), which downloads upstream tasks directly from immutable pinned Hugging Face commit SHAs (`--fetch --out problems.jsonl`) or verifies an offline mirror (`--local-mirror`), checking every task against `problem_sha256` and `answer_sha256`.
+To re-run live LLM inference on fresh models, install optional fetch dependencies (`pip install -e '.[fetch]'`) and run `scripts/fetch_upstream.py` (v1.1.0), which downloads upstream tasks directly from immutable pinned Hugging Face commit SHAs (`--fetch --out problems.jsonl`) or verifies an offline mirror (`--local-mirror`), checking every task against `problem_sha256` and `answer_sha256`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriRecover-Bench Upstream Task Fetcher (v1.0.0, Apache-2.0).
+VeriRecover-Bench Upstream Task Fetcher (v1.1.0, Apache-2.0).
 
 Resolves copyrighted third-party problem statements (LiveCodeBench v6, AIME 2024/2025, Omni-MATH)
 plus permissive suites (BigCodeBench v0.1.4, Planetarium) directly from pinned immutable Hugging Face
@@ -12,7 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # All upstream Hugging Face dataset revisions pinned to immutable 40-char git commit SHAs
 # (live-verified via https://huggingface.co/api/datasets/<repo>).

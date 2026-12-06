@@ -10,7 +10,7 @@ Builds the complete Dataset & Reproducibility release package for VeriRecover-Be
   - release/croissant.json                           (Croissant 1.0 JSON-LD metadata validated with mlcroissant)
   - release/LICENSE_TIER_A_CC_BY_4.txt
   - release/LICENSE_TIER_B_EVAL_ONLY.txt
-  - release/verirecover_eval/                        (Apache-2.0 standalone CLI harness + revision-pinned fetch_upstream.py v1.0.0)
+  - release/verirecover_eval/                        (Apache-2.0 standalone CLI harness + revision-pinned fetch_upstream.py v1.1.0)
   - release/SHA256SUMS.txt                           (complete cryptographic checksums for all release artifacts)
 """
 import argparse
@@ -25,7 +25,7 @@ CLOSED_API_TOKENS = ("claude", "anthropic", "gemini")
 
 FETCH_UPSTREAM_PY = r'''#!/usr/bin/env python3
 """
-VeriRecover-Bench Upstream Task Fetcher (v1.0.0, Apache-2.0).
+VeriRecover-Bench Upstream Task Fetcher (v1.1.0, Apache-2.0).
 
 Resolves copyrighted third-party problem statements (LiveCodeBench v6, AIME 2024/2025, Omni-MATH)
 plus permissive suites (BigCodeBench v0.1.4, Planetarium) directly from pinned immutable Hugging Face
@@ -37,7 +37,7 @@ import hashlib
 import json
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # All upstream Hugging Face dataset revisions pinned to immutable 40-char git commit SHAs
 # (live-verified via https://huggingface.co/api/datasets/<repo>).
@@ -417,7 +417,7 @@ def write_eval_package(rel_dir: Path):
     )
     (pkg_root / "pyproject.toml").write_text(
         '[build-system]\nrequires = ["setuptools>=68"]\nbuild-backend = "setuptools.build_meta"\n\n'
-        '[project]\nname = "verirecover-eval"\nversion = "1.0.0"\n'
+        '[project]\nname = "verirecover-eval"\nversion = "1.1.0"\n'
         'description = "Reproducible evaluation and adaptive test-time recovery controller harness for VeriRecover-Bench"\n'
         'readme = "README.md"\nrequires-python = ">=3.10"\nlicense = {text = "Apache-2.0"}\n'
         'authors = [{name = "Amir Shachar", email = "amir@riskernel.com"}]\n'
@@ -426,7 +426,7 @@ def write_eval_package(rel_dir: Path):
         '[project.scripts]\nverirecover-eval = "verirecover_eval.cli:main"\n'
     )
     (pkg_root / "README.md").write_text(
-        "# verirecover-eval (v1.0.0, Apache-2.0)\n\n"
+        "# verirecover-eval (v1.1.0, Apache-2.0)\n\n"
         "Official reproducible evaluation harness for **VeriRecover-Bench** (*When to Repair, When to Redraw, and When to Abstain*).\n\n"
         "## Quickstart (100% Offline Reproducibility)\n"
         "All Tier A (`CC-BY-4.0`) and Tier B (`Evaluation-Only`) telemetry files contain complete verifier verdicts, "
@@ -440,11 +440,11 @@ def write_eval_package(rel_dir: Path):
         "```\n\n"
         "## Optional Upstream Problem Text Fetcher (Pinned Revisions + SHA-256 Verified)\n"
         "To re-run live LLM inference on fresh models, install optional fetch dependencies (`pip install -e '.[fetch]'`) "
-        "and run `scripts/fetch_upstream.py` (v1.0.0), which downloads upstream tasks directly from immutable pinned Hugging Face "
+        "and run `scripts/fetch_upstream.py` (v1.1.0), which downloads upstream tasks directly from immutable pinned Hugging Face "
         "commit SHAs (`--fetch --out problems.jsonl`) or verifies an offline mirror (`--local-mirror`), checking every task against "
         "`problem_sha256` and `answer_sha256`.\n"
     )
-    (mod_dir / "__init__.py").write_text('__version__ = "1.0.0"\n')
+    (mod_dir / "__init__.py").write_text('__version__ = "1.1.0"\n')
     (mod_dir / "cli.py").write_text(
         '#!/usr/bin/env python3\n'
         '"""CLI verification and summary utility for VeriRecover-Bench Tier A & Tier B archives."""\n'
@@ -558,8 +558,8 @@ def write_croissant(rel_dir: Path, tier_a_path: Path, tier_b_path: Path, manifes
             "Two-tier release: Tier A (1,000 full open-weight raw trajectories from locally self-hosted qwen2.5-7b-instruct "
             "and phi-4-mini-instruct under CC-BY-4.0) and Tier B (2,000 structured closed-API evaluation-only telemetry records)."
         ),
-        "version": "1.0.0",
-        "datePublished": "2026-12-04",
+        "version": "1.1.0",
+        "datePublished": "2026-12-06",
         "url": "https://github.com/ashachar/verirecover-bench",
         "creator": {
             "@type": "sc:Person",
@@ -577,7 +577,7 @@ def write_croissant(rel_dir: Path, tier_a_path: Path, tier_b_path: Path, manifes
             "  title={When to Repair, When to Redraw, and When to Abstain: Predictive Switching Theory, "
             "Error Laundering, and Adaptive Test-Time Recovery Under Imperfect Verifiers},\n"
             "  author={Shachar, Amir},\n"
-            "  journal={Machine Learning (submitted manuscript; code and data release v1.0.0)},\n"
+            "  journal={Machine Learning (submitted manuscript; code and data release v1.1.0)},\n"
             "  year={2026},\n"
             "  url={https://github.com/ashachar/verirecover-bench}\n"
             "}"

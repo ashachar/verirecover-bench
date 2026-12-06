@@ -1,20 +1,20 @@
-# VeriRecover-Bench (v1.0.0)
+# VeriRecover-Bench (v1.1.0)
 
 Official benchmark archive, evaluation harness, and reproducible statistical scripts for:
 
 **When to Repair, When to Redraw, and When to Abstain: Predictive Switching Theory, Error Laundering, and Adaptive Test-Time Recovery Under Imperfect Verifiers**  
-Amir Shachar (Riskernel, Toronto, Canada; `amir@riskernel.com`; ORCID `0009-0006-3659-0446`)
+Amir Shachar (Riskernel, Toronto, ON, Canada; `amir@riskernel.com`; ORCID `0009-0006-3659-0446`)
 
 ---
 
 ## Overview
 
-`VeriRecover-Bench` (`v1.0.0`) pairs 3,000 multi-round test-time recovery trajectories across **6 language models from 4 vendors** and **5 real verifiable task suites** (500 independent gold-verified problem clusters):
+`VeriRecover-Bench` (`v1.1.0`) pairs 3,000 multi-round test-time recovery trajectories across **6 language models from 4 vendors** and **5 real verifiable task suites** (500 independent gold-verified problem clusters):
 
 1. `lcb_code`: LiveCodeBench v6 (2025 `stdin` algorithmic tasks; 26 easy, 25 medium, 49 hard). Verifier: public sample I/O tests; gold oracle: hidden private judge.
 2. `bcb_code`: BigCodeBench-Instruct v0.1.4 (100 tasks with at least 4 `unittest` methods). Verifier: first `k=2` `unittest` methods, plus logged `k in {1, 2, 3}` verdicts; gold oracle: full `unittest` suite.
 3. `pddl_explicit`: Planetarium explicit-initial-state planning (50 Blocksworld + 50 Gripper tasks). Verifier: deterministic V1-V3 s-expression checker; gold oracle: `planetarium.evaluate` graph isomorphism.
-4. `math_xfam`: Olympiad Mathematics (60 AIME 2024/2025 problems + 40 non-overlapping Omni-MATH clean-integer problems, reported per subset). Verifier: cross-vendor neural step verifier; gold oracle: deterministic exact integer answer equivalence.
+4. `math_xfam`: Olympiad Mathematics (60 AIME 2024/2025 problems + 40 non-overlapping Omni-MATH clean-integer problems, reported per subset). Verifier: strictly cross-vendor neural step verifier with strict fail-closed JSON parsing; gold oracle: deterministic exact integer answer equivalence.
 5. `pddl_abstract`: Planetarium abstract-initial-state planning (50 Blocksworld + 50 Gripper disjoint tasks) as a pre-specified low-precision structural stress slice paired with the 4-suite `Healthy-4` slice.
 
 ## Two-Tier Data & Code Licensing
@@ -28,7 +28,7 @@ Amir Shachar (Riskernel, Toronto, Canada; `amir@riskernel.com`; ORCID `0009-0006
 
 ## Offline Reproduction (Zero Network Required)
 
-All tables, statistical tests (4,000 paired cluster bootstrap resamples, 10,000 paired cluster sign-flip permutations, Holm-14 and global Holm-56 adjustments), and figures in the paper reproduce completely offline from the released archives:
+All tables, statistical tests (4,000 paired cluster bootstrap resamples, 100,000 paired cluster sign-flip permutations, Holm-14 and global Holm-56 adjustments), and figures in the paper reproduce completely offline from the released archives:
 
 ```bash
 # 1. Verify cryptographic integrity of all released files
@@ -37,16 +37,23 @@ cd release && shasum -a 256 -c SHA256SUMS.txt && cd ..
 # 2. Verify theoretical identities and bounds numerically
 python3 scripts/verify_theory.py
 
-# 3. Install and run the standalone Apache-2.0 evaluation harness
+# 3. Run the complete confirmatory analysis pipeline
+python3 scripts/analyze_confirmatory.py --data-dir release --out outputs/confirmatory_results.json
+
+# 4. Install and run the standalone Apache-2.0 evaluation harness
 pip install -e release/verirecover_eval
 verirecover-eval --tier-a release/verirecover_tier_a_cc_by_4.jsonl.gz \
                  --tier-b release/verirecover_tier_b_eval_only.jsonl.gz \
                  --verify-manifest release/verirecover_ids_manifest.json
 ```
 
-Full dataset documentation, pre-specified protocol freeze, and Croissant 1.0 metadata appear in [`datasheet.pdf`](datasheet.pdf), [`REGISTRATION.md`](REGISTRATION.md), and [`release/croissant.json`](release/croissant.json).
+Full proofs, protocol equations, verbatim prompts, full 30-cell metrics, dataset datasheet, and Croissant 1.0 metadata appear in [`datasheet.pdf`](datasheet.pdf) (Online Resource 1), [`REGISTRATION.md`](REGISTRATION.md), and [`release/croissant.json`](release/croissant.json).
 
-## Round 3 Updates (`CAL-SWITCH-Bet` & Follow-Up Audits)
+## Version History (`v1.1.0` Confirmatory Math Regeneration, December 6, 2026)
 
-- **Theorem 4 Exact Anytime/Order-Invariant Betting Gate (`CAL-SWITCH-Bet`):** Included in `scripts/analyze_confirmatory.py` and verified in `scripts/verify_theory.py` (`theorem_3b_betting_evalue`), achieving live zero-slack activation at $K_{\mathrm{cal}}=50$ under simultaneous 30-cell control ($\delta/210$).
-- **Follow-Up Audits (`data/followups/`, `outputs/causal_bcb_k_summary.json`):** Causal `k in {1, 3}` BigCodeBench study across 3 models (`600` trajectories, structured outcome fields only; `phi-4-mini-instruct` MLX excluded due to execution timeout) via `scripts/run_causal_bcb_k_study.py`, plus extended-cap math verifier audit (`scripts/run_math_parser_audit.py`).
+- **Unified `math_xfam` Protocol & Strict Fail-Closed Verification:** All 600 `math_xfam` trajectories across all 6 models (Tier A MLX and Tier B API) were freshly regenerated under equalized generation token budgets (`max_tokens = 2,000`, `eff_max = 8,192` for `gemini-2.5-flash` thinking mode; verifier `max_tokens = 1,000` / `4,096`) and a strict fail-closed JSON parser (`0` fail-open fallbacks across all 3,000 trajectories). All 2,400 non-math trajectories (`lcb_code`, `bcb_code`, `pddl_explicit`, `pddl_abstract`) remain bit-identical to `v1.0.0`.
+- **Headline `v1.1.0` Findings (`outputs/confirmatory_results.json`):**
+  - Pooled across all 5 suites ($n_D = 1,852$), diagnostic repair amplifies laundering over memoryless redraw (`6.70%` vs. `4.75%`, `+1.94 pp`, $p = 0.0057$), driven by Tier B API models (`10.21%` vs. `5.35%`, `+4.86 pp`, $p < 0.001$; `Clean-Matched Tier B` `11.73%` vs. `6.98%`, $p = 0.0006$; `Clean-Cells Tier B` `10.43%` vs. `5.53%`, $p < 0.001$; `LCB+BCB` code-only interaction `+7.30 pp`, $p = 0.0036$), while Tier A local models invert (`2.49%` vs. `4.03%`, $p = 0.0590$). Cross-vendor neural math critics incur `11.45%` vs. `10.24%` unconditional laundering and `74.5%` / `87.2%` post-recovery false-discovery rates.
+  - On frozen `half5050` ($M_{\mathrm{test}}=250$, $K_{\mathrm{cal}}=50$), hierarchical `CAL-SWITCH-Shrink` reaches `+0.3700` ($\lambda=1.0$, `11/14` global Holm-56 wins) and `+0.2967` ($\lambda=2.0$, `10/14` wins), matching per-cell `SPLIT-EmpBayes+REP` (`+0.3647` / `+0.2953`).
+  - Under simultaneous 30-cell FWER control ($\delta/210$), Theorem 4's `CAL-SWITCH-Bet` (`|Z|=2`) activates live at $K_{\mathrm{cal}}=50$, gaining `+0.2300` ($\delta/7$: `+0.2533`) over `OS-Gate` and `+0.2707` ($\delta/7$) over `REP-2` at $\lambda=2.0$ with `0/30` Pareto violations.
+- **Follow-Up Audits (`data/followups/`, `outputs/causal_bcb_k_summary.json`):** Live causal `k in {1, 3}` BigCodeBench re-prompting study across 3 models (`600` trajectories, structured outcome fields only; `phi-4-mini-instruct` MLX excluded due to execution timeout) drops repair laundering from `7.27%` (`10.00%` Tier B) to `0.00%` at $k=3$.

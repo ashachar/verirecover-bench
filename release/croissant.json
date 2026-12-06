@@ -50,8 +50,8 @@
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "VeriRecover-Bench",
   "description": "Paired multi-round test-time verification and recovery benchmark spanning 3,000 trajectories (6 models across 4 vendors x 5 real verifiable suites x 100 unique problems = 500 independent clusters). Two-tier release: Tier A (1,000 full open-weight raw trajectories from locally self-hosted qwen2.5-7b-instruct and phi-4-mini-instruct under CC-BY-4.0) and Tier B (2,000 structured closed-API evaluation-only telemetry records).",
-  "version": "1.0.0",
-  "datePublished": "2026-12-04",
+  "version": "1.1.0",
+  "datePublished": "2026-12-06",
   "url": "https://github.com/ashachar/verirecover-bench",
   "creator": {
     "@type": "sc:Person",
@@ -67,7 +67,7 @@
     "https://creativecommons.org/licenses/by/4.0/",
     "LICENSE_TIER_B_EVAL_ONLY.txt"
   ],
-  "citeAs": "@article{shachar2026verirecover,\n  title={When to Repair, When to Redraw, and When to Abstain: Predictive Switching Theory, Error Laundering, and Adaptive Test-Time Recovery Under Imperfect Verifiers},\n  author={Shachar, Amir},\n  journal={Machine Learning (submitted manuscript; code and data release v1.0.0)},\n  year={2026},\n  url={https://github.com/ashachar/verirecover-bench}\n}",
+  "citeAs": "@article{shachar2026verirecover,\n  title={When to Repair, When to Redraw, and When to Abstain: Predictive Switching Theory, Error Laundering, and Adaptive Test-Time Recovery Under Imperfect Verifiers},\n  author={Shachar, Amir},\n  journal={Machine Learning (submitted manuscript; code and data release v1.1.0)},\n  year={2026},\n  url={https://github.com/ashachar/verirecover-bench}\n}",
   "distribution": [
     {
       "@type": "cr:FileObject",
@@ -76,8 +76,8 @@
       "description": "Tier A Open-Weight Full Raw Multi-Round Trajectories (CC-BY-4.0, 1,000 records, zero closed-API text)",
       "contentUrl": "verirecover_tier_a_cc_by_4.jsonl.gz",
       "encodingFormat": "application/gzip",
-      "contentSize": "1718265 B",
-      "sha256": "4c0c893426779263ae80f8374e7c539a62df3614eca033b39b7da4a9a31de6bf"
+      "contentSize": "1905945 B",
+      "sha256": "1de74dde3c3ea035aae84e54428f2206bdf40458714b6fce72a3064843865d86"
     },
     {
       "@type": "cr:FileObject",
@@ -86,8 +86,8 @@
       "description": "Tier B Closed-API Evaluation-Only Structured Telemetry (No-Model-Training License, 2,000 records, zero raw_text)",
       "contentUrl": "verirecover_tier_b_eval_only.jsonl.gz",
       "encodingFormat": "application/gzip",
-      "contentSize": "657277 B",
-      "sha256": "08e4ab4160cce6e7b6dd1cd9ccf2e5a9fd3f49064f62853ffb3baf4825470dba"
+      "contentSize": "689631 B",
+      "sha256": "74dd58f472bd4cfc9bc2a163dd91146c27800f2ff443e4e3c484a8dacc36e609"
     },
     {
       "@type": "cr:FileObject",

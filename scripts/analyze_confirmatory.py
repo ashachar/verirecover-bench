@@ -271,7 +271,7 @@ def coarse_state(rec):
         return "lowconf_reject"
     if ecls in ("syntax_runtime", "v1_schema", "v2_grounding"):
         return "structural_syntax"
-    if ecls in ("incomplete", "timeout"):
+    if ecls in ("incomplete", "timeout", "parse_error"):
         return "incomplete_timeout"
     return "assertion_semantic"
 
@@ -281,7 +281,7 @@ def binary_state(rec):
     return "ACCEPTED" if rec["os"]["v_pass"] else "REJECTED"
 
 
-def cluster_paired_stats(rows, vals_a, vals_b, B_boot=4000, B_perm=10000, seed=20261127):
+def cluster_paired_stats(rows, vals_a, vals_b, B_boot=4000, B_perm=100000, seed=20261127):
     """
     Problem-clustered paired inference targeting the exact instance-weighted estimand:
       - Ratio cluster bootstrap: sum_{k in B*} S_k / sum_{k in B*} W_k
@@ -308,9 +308,14 @@ def cluster_paired_stats(rows, vals_a, vals_b, B_boot=4000, B_perm=10000, seed=2
     b_means = c_sums[idx].sum(axis=1) / np.maximum(c_weights[idx].sum(axis=1), 1.0)
     lo, hi = np.percentile(b_means, [2.5, 97.5])
 
-    signs = rng.choice([-1.0, 1.0], size=(B_perm, n_c))
-    perm_means = (signs * c_sums[None, :]).sum(axis=1) / max(total_w, 1.0)
-    p_perm = float((1 + np.sum(np.abs(perm_means) >= abs(point) - 1e-12)) / (B_perm + 1))
+    ge_cnt = 0
+    chunk = 25000
+    for start in range(0, B_perm, chunk):
+        m = min(chunk, B_perm - start)
+        signs = (rng.integers(0, 2, size=(m, n_c), dtype=np.int8) * 2 - 1).astype(float)
+        perm_means = (signs @ c_sums) / max(total_w, 1.0)
+        ge_cnt += int(np.sum(np.abs(perm_means) >= abs(point) - 1e-12))
+    p_perm = float((1 + ge_cnt) / (B_perm + 1))
 
     n_nz = int(np.sum(np.abs(c_sums) > 1e-12))
     perm_floor = round(min(1.0, 2.0 / (2 ** min(n_nz, 50))), 6) if n_nz > 0 else 1.0
@@ -344,22 +349,23 @@ _BET_GRID_FRACS = np.linspace(0.05, 0.95, 19)
 
 def betting_evalue_certifies(Ds, lo: float, hi: float, alpha: float) -> bool:
     """
-    Order-invariant finite-sample mixture betting E-value test (Theorem 3B).
+    Order-invariant finite-sample mixture betting E-value test (Theorem 4).
     Given i.i.d. cluster means Ds bounded in [lo, hi], tests H0: E[D] <= 0.
-    Uses a uniform convex mixture over 19 fixed nonnegative test martingales
-    prod_j (1 + lam_g * (X_j - m0)) after rescaling to [0, 1].
-    100% permutation-invariant and exact (FWER <= alpha by Markov's inequality).
+    Uses 3-branch piecewise rule:
+      1) u <= 0 (hi <= 0): E_K := 0 -> False
+      2) l >= 0 (m0 = 0): E_K := inf iff max(Ds) > 0 else 0
+      3) m0 in (0, 1): uniform convex mixture over 19 fixed nonnegative test martingales
     """
-    if len(Ds) == 0:
+    if len(Ds) == 0 or hi <= 0.0:
         return False
     rng = hi - lo
     if rng <= 1e-12:
         return False
-    X = (np.asarray(Ds, dtype=float) - lo) / rng
+    D_arr = np.asarray(Ds, dtype=float)
+    X = (D_arr - lo) / rng
     m0 = (0.0 - lo) / rng
     if m0 <= 1e-12:
-        # Since Ds >= 0 a.s., E[D] = 0 iff D = 0 a.s.; any D_j > 0 rejects H0 w.p. 1.
-        return bool(np.any(X > 1e-12))
+        return bool(np.any(D_arr > 1e-12))
     if m0 >= 1.0 - 1e-12:
         return False
     vals = []
@@ -419,12 +425,17 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
         "ABSTAIN-Gate-EB",
         "ABSTAIN-Gate-EB-Simul",
         "ABSTAIN-Gate-EB-Cell",
+        "ABSTAIN-Gate-EmpBern-Simul30",
         "ABSTAIN-Gate-Bet-Simul30",
         "CAL-SWITCH-EB",
         "CAL-SWITCH-EB-Exact26",
         "CAL-SWITCH-EB-Tight",
         "CAL-SWITCH-Bet-Z2",
         "CAL-SWITCH-Bet-Simul30",
+        "CAL-SWITCH-Bet-REP2-Z2",
+        "CAL-SWITCH-Bet-REP2-Simul30",
+        "SPLIT-Bet+REP-OSG-Simul30",
+        "SPLIT-Bet+REP-REP2-Simul30",
         "SPLIT-EB",
         "SPLIT-EB+REP",
         "SPLIT-EB+REP-Cell",
@@ -552,12 +563,18 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             for a in SPLIT_EB_REP_GRID:
                 dom_full_rep_u[rows[i]["suite"]][a].append(utility(rows[i], a, lam))
         abst_cell = {}
+        abst_eb_30_cell = {}
         abst_bet_30_cell = {}
         eb_tight_cell = {}
         bet_z2_cell = {}
         bet_sim30_cell = {}
+        bet_rep2_z2_cell = {}
+        bet_rep2_sim30_cell = {}
+        split_bet_osg_sim30_cell = {}
+        split_bet_rep2_sim30_cell = {}
         split_eb_rep_cell = {}
         L_tight_mp = math.log(2.0 * 7.0 / delta)  # 1-sided safety over M_eff=7 binary pairs
+        L_abst_30_cell = math.log(2.0 * 30.0 / delta)  # Corollary 3.1 simultaneous 30-cell control
         for (m, s), idxs in tr_by_cell.items():
             # Fair per-cell |Z|=1 SPLIT-EB+REP (shrunk toward domain mean with m0=4.0, zero stratum context)
             best_c_sr, best_c_srv = pi0, -1e9
@@ -578,12 +595,16 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             mu_c = float(D_c.mean())
             var_c = float(D_c.var(ddof=1)) if Kc >= 2 else 0.0
             rad_c1 = math.sqrt(2.0 * var_c * L_abst_1 / max(Kc, 1)) + (7.0 * B_abst * L_abst_1) / (3.0 * max(Kc - 1, 1))
+            rad_c30 = math.sqrt(2.0 * var_c * L_abst_30_cell / max(Kc, 1)) + (7.0 * B_abst * L_abst_30_cell) / (3.0 * max(Kc - 1, 1))
             abst_cell[(m, s)] = "ABSTAIN" if (mu_c - rad_c1 > 0.0) else pi0
+            abst_eb_30_cell[(m, s)] = "ABSTAIN" if (mu_c - rad_c30 > 0.0) else pi0
             abst_bet_30_cell[(m, s)] = "ABSTAIN" if betting_evalue_certifies(D_c, -1.0, lam, delta / 30.0) else pi0
 
             eb_tight_cell[(m, s)] = {}
             bet_z2_cell[(m, s)] = {}
             bet_sim30_cell[(m, s)] = {}
+            bet_rep2_z2_cell[(m, s)] = {}
+            bet_rep2_sim30_cell[(m, s)] = {}
             for st_bin in ("ACCEPTED", "REJECTED"):
                 cands_b = ACC_ACTIONS if st_bin == "ACCEPTED" else REJ_ACTIONS
                 bt, lbt = pi0, 0.0
@@ -615,6 +636,47 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 eb_tight_cell[(m, s)][st_bin] = bt
                 bet_z2_cell[(m, s)][st_bin] = bb1
                 bet_sim30_cell[(m, s)][st_bin] = bb30
+
+                # General incumbent pi0_r = "REP-2" (Theorem 4 generalized; M_eff = 7 per cell -> delta/7 & delta/210)
+                cands_r2 = ["SR-Gate", "ABSTAIN"] if st_bin == "ACCEPTED" else ["OS-Gate", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP"]
+                br1, mur1 = "REP-2", 0.0
+                br30, mur30 = "REP-2", 0.0
+                for a in cands_r2:
+                    if (st_bin == "ACCEPTED" and a == "ABSTAIN") or (st_bin == "REJECTED" and a == "OS-Gate"):
+                        lo_r, hi_r = -1.0, lam
+                    else:
+                        lo_r, hi_r = -R, R
+                    Dr = np.array([
+                        (utility(rows[i], a, lam) - utility(rows[i], "REP-2", lam))
+                        if (("ACCEPTED" if rows[i]["os"]["v_pass"] else "REJECTED") == st_bin) else 0.0
+                        for i in idxs
+                    ], dtype=float)
+                    mur = float(Dr.mean())
+                    if betting_evalue_certifies(Dr, lo_r, hi_r, delta / 7.0) and mur > mur1:
+                        mur1, br1 = mur, a
+                    if betting_evalue_certifies(Dr, lo_r, hi_r, delta / 210.0) and mur > mur30:
+                        mur30, br30 = mur, a
+                bet_rep2_z2_cell[(m, s)][st_bin] = br1
+                bet_rep2_sim30_cell[(m, s)][st_bin] = br30
+
+            # Apples-to-apples |Z|=1 non-contextual Theorem 4 betting comparators (delta/210)
+            s_osg_act, s_osg_mu = pi0, 0.0
+            for a in ("SR-Gate", "REP-2", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP", "ABSTAIN"):
+                lo_s, hi_s = (-1.0, lam) if a == "ABSTAIN" else ((-R, R) if a == "SR-Gate" else (-lam, 1.0))
+                Ds_1 = np.array([utility(rows[i], a, lam) - utility(rows[i], pi0, lam) for i in idxs], dtype=float)
+                mus_1 = float(Ds_1.mean())
+                if betting_evalue_certifies(Ds_1, lo_s, hi_s, delta / 210.0) and mus_1 > s_osg_mu:
+                    s_osg_mu, s_osg_act = mus_1, a
+            split_bet_osg_sim30_cell[(m, s)] = s_osg_act
+
+            s_rep2_act, s_rep2_mu = "REP-2", 0.0
+            for a in ("OS-Gate", "SR-Gate", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP", "ABSTAIN"):
+                lo_s2, hi_s2 = (-1.0, lam) if a in ("ABSTAIN", "OS-Gate") else (-R, R)
+                Ds_2 = np.array([utility(rows[i], a, lam) - utility(rows[i], "REP-2", lam) for i in idxs], dtype=float)
+                mus_2 = float(Ds_2.mean())
+                if betting_evalue_certifies(Ds_2, lo_s2, hi_s2, delta / 210.0) and mus_2 > s_rep2_mu:
+                    s_rep2_mu, s_rep2_act = mus_2, a
+            split_bet_rep2_sim30_cell[(m, s)] = s_rep2_act
 
             if split_mode == "half5050":
                 abstain_decisions_cal[f"cell::{m}|{s}"] = {
@@ -726,17 +788,22 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
             act_ab1 = abst_1_dom[s] if st == "ACCEPTED" else pi0
             act_abD = abst_D_dom[s] if st == "ACCEPTED" else pi0
             act_abC = abst_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
+            act_ab_eb30 = abst_eb_30_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
             act_ab_bet30 = abst_bet_30_cell[(r["model"], s)] if st == "ACCEPTED" else pi0
             act_ebc = eb_cons_dom[s][st]
             act_eb26 = eb_26_dom[s][st]
             act_eb_tight = eb_tight_cell[(r["model"], s)][st_bin]
             act_bet_z2 = bet_z2_cell[(r["model"], s)][st_bin]
             act_bet_sim30 = bet_sim30_cell[(r["model"], s)][st_bin]
+            act_bet_rep2_z2 = bet_rep2_z2_cell[(r["model"], s)][st_bin]
+            act_bet_rep2_sim30 = bet_rep2_sim30_cell[(r["model"], s)][st_bin]
 
-            # 5. SPLIT-EB, SPLIT-EB+REP (domain & per-cell |Z|=1), and hybrid ZeroTgt+EB / ZeroTgt+Bet
+            # 5. SPLIT-EB, SPLIT-EB+REP (domain & per-cell |Z|=1), SPLIT-Bet+REP (|Z|=1), and hybrid ZeroTgt
             act_split = split_eb_dom[s]
             act_split_rep = split_eb_rep_dom[s]
             act_split_rep_cell = split_eb_rep_cell[(r["model"], s)]
+            act_split_bet_osg = split_bet_osg_sim30_cell[(r["model"], s)]
+            act_split_bet_rep2 = split_bet_rep2_sim30_cell[(r["model"], s)]
             act_zt_eb = "ABSTAIN" if (st == "ACCEPTED" and abst_cell[(r["model"], s)] == "ABSTAIN") else best_zt
             act_zt_bet = "ABSTAIN" if (st == "ACCEPTED" and abst_bet_30_cell[(r["model"], s)] == "ABSTAIN") else best_zt
 
@@ -750,12 +817,17 @@ def eval_all_policies_and_controllers(rows, lam=0.0, split_mode="half5050", pi0=
                 ("ABSTAIN-Gate-EB", act_ab1, True),
                 ("ABSTAIN-Gate-EB-Simul", act_abD, True),
                 ("ABSTAIN-Gate-EB-Cell", act_abC, True),
+                ("ABSTAIN-Gate-EmpBern-Simul30", act_ab_eb30, True),
                 ("ABSTAIN-Gate-Bet-Simul30", act_ab_bet30, True),
                 ("CAL-SWITCH-EB", act_ebc, True),
                 ("CAL-SWITCH-EB-Exact26", act_eb26, True),
                 ("CAL-SWITCH-EB-Tight", act_eb_tight, True),
                 ("CAL-SWITCH-Bet-Z2", act_bet_z2, True),
                 ("CAL-SWITCH-Bet-Simul30", act_bet_sim30, True),
+                ("CAL-SWITCH-Bet-REP2-Z2", act_bet_rep2_z2, True),
+                ("CAL-SWITCH-Bet-REP2-Simul30", act_bet_rep2_sim30, True),
+                ("SPLIT-Bet+REP-OSG-Simul30", act_split_bet_osg, False),
+                ("SPLIT-Bet+REP-REP2-Simul30", act_split_bet_rep2, False),
                 ("SPLIT-EB", act_split, False),
                 ("SPLIT-EB+REP", act_split_rep, False),
                 ("SPLIT-EB+REP-Cell", act_split_rep_cell, False),
@@ -1328,11 +1400,17 @@ def main():
             r0 = float(np.mean([not r["os"]["v_pass"] and r["os"]["y_gold"] for r in rs]))
             accs = {p: round(float(np.mean([outcome(r, p)[1] for r in rs])), 4) for p in ("OS-Ship", "OS-Gate", "SR-Ship", "SR-Gate", "REP-2", "RV-2", "RED-2", "RED-3", "REP->RED", "ARR-FixedPoint")}
             d_rows = [r for r in rs if not r["os"]["v_pass"] and not r["os"]["y_gold"]]
-            p_rep = round(float(np.mean([outcome(r, "REP-2")[1] for r in d_rows])), 4) if d_rows else None
-            p_red = round(float(np.mean([outcome(r, "RED-2")[1] for r in d_rows])), 4) if d_rows else None
-            l_rep = round(float(np.mean([outcome(r, "REP-2")[2] for r in d_rows])), 4) if d_rows else None
-            l_red = round(float(np.mean([outcome(r, "RED-2")[2] for r in d_rows])), 4) if d_rows else None
+            o_rep_d = [outcome(r, "REP-2") for r in d_rows]
+            o_red_d = [outcome(r, "RED-2") for r in d_rows]
+            p_rep = round(float(np.mean([o[1] for o in o_rep_d])), 4) if d_rows else None
+            p_red = round(float(np.mean([o[1] for o in o_red_d])), 4) if d_rows else None
+            l_rep = round(float(np.mean([o[2] for o in o_rep_d])), 4) if d_rows else None
+            l_red = round(float(np.mean([o[2] for o in o_red_d])), 4) if d_rows else None
             l_rv = round(float(np.mean([outcome(r, "RV-2")[2] for r in d_rows])), 4) if d_rows else None
+            acc_rep_d = sum(o[0] for o in o_rep_d)
+            acc_red_d = sum(o[0] for o in o_red_d)
+            fdr_rep = round(sum(o[2] for o in o_rep_d) / acc_rep_d, 4) if acc_rep_d > 0 else None
+            fdr_red = round(sum(o[2] for o in o_red_d) / acc_red_d, 4) if acc_red_d > 0 else None
             dp_d = round(p_rep - p_red, 4) if (p_rep is not None and p_red is not None) else None
             dl_d = round(l_rep - l_red, 4) if (l_rep is not None and l_red is not None) else None
             prec = round(c0 / (c0 + u0), 4) if (c0 + u0) > 0 else None
@@ -1347,6 +1425,8 @@ def main():
                 "L_REP_given_D": l_rep,
                 "L_RED_given_D": l_red,
                 "L_RV_given_D": l_rv,
+                "FDR_REP_given_D": fdr_rep,
+                "FDR_RED_given_D": fdr_red,
                 "delta_p_D": dp_d,
                 "delta_l_D": dl_d,
             })
@@ -1406,19 +1486,32 @@ def main():
         d_sub = [r for r in grs if not r["os"]["v_pass"] and not r["os"]["y_gold"]]
         if not d_sub:
             continue
-        lr = [outcome(r, "REP-2")[2] for r in d_sub]
-        ld = [outcome(r, "RED-2")[2] for r in d_sub]
-        lrv = [outcome(r, "RV-2")[2] for r in d_sub]
+        outs_rep = [outcome(r, "REP-2") for r in d_sub]
+        outs_red = [outcome(r, "RED-2") for r in d_sub]
+        outs_rv = [outcome(r, "RV-2") for r in d_sub]
+        lr = [o[2] for o in outs_rep]
+        ld = [o[2] for o in outs_red]
+        lrv = [o[2] for o in outs_rv]
+        n_acc_rep = sum(o[0] for o in outs_rep)
+        n_acc_red = sum(o[0] for o in outs_red)
+        n_acc_rv = sum(o[0] for o in outs_rv)
+        fdr_rep = round(sum(lr) / n_acc_rep, 4) if n_acc_rep > 0 else 0.0
+        fdr_red = round(sum(ld) / n_acc_red, 4) if n_acc_red > 0 else 0.0
+        fdr_rv = round(sum(lrv) / n_acc_rv, 4) if n_acc_rv > 0 else 0.0
         st = cluster_paired_stats(d_sub, lr, ld)
         st_rv = cluster_paired_stats(d_sub, lr, lrv)
         laundering[gname] = {
             "n_D": len(d_sub), "L_REP": round(float(np.mean(lr)), 4), "L_RED": round(float(np.mean(ld)), 4),
-            "L_RV": round(float(np.mean(lrv)), 4), **st,
+            "L_RV": round(float(np.mean(lrv)), 4),
+            "n_acc_REP": n_acc_rep, "n_acc_RED": n_acc_red, "n_acc_RV": n_acc_rv,
+            "fdr_rep_on_D": fdr_rep, "fdr_red_on_D": fdr_red, "fdr_rv_on_D": fdr_rv,
+            "fdr_diff": round(fdr_rep - fdr_red, 4), **st,
         }
         laundering_rv[gname] = {
-            "n_D": len(d_sub), "L_REP": round(float(np.mean(lr)), 4), "L_RV": round(float(np.mean(lrv)), 4), **st_rv,
+            "n_D": len(d_sub), "L_REP": round(float(np.mean(lr)), 4), "L_RV": round(float(np.mean(lrv)), 4),
+            "fdr_rep_on_D": fdr_rep, "fdr_rv_on_D": fdr_rv, **st_rv,
         }
-        print(f"  {gname:<22} n_D={len(d_sub):4d} (cl={st['n_clusters']:3d}): L_REP={np.mean(lr):.4f} L_RED={np.mean(ld):.4f} L_RV={np.mean(lrv):.4f} | diff={st['mean_diff']:+.4f} CI={st['ci95_cluster']} p={st['p_perm_cluster']:.4g}")
+        print(f"  {gname:<22} n_D={len(d_sub):4d} (cl={st['n_clusters']:3d}): L_REP={np.mean(lr):.4f} L_RED={np.mean(ld):.4f} FDR=({fdr_rep:.3f} vs {fdr_red:.3f}) | diff={st['mean_diff']:+.4f} CI={st['ci95_cluster']} p={st['p_perm_cluster']:.4g}")
 
     # BigCodeBench k in {1, 2, 3} ablation
     bcb_k_ablation = eval_bcb_k_ablation(rows)
@@ -1461,8 +1554,12 @@ def main():
         per_domain_eval[mode] = {}
         global_p_ctrl = {cn: {} for cn in (
             "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
-            "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
-            "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+            "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell",
+            "ABSTAIN-Gate-EmpBern-Simul30", "ABSTAIN-Gate-Bet-Simul30",
+            "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+            "CAL-SWITCH-Bet-REP2-Z2", "CAL-SWITCH-Bet-REP2-Simul30",
+            "SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP-REP2-Simul30",
+            "SPLIT-EB+REP-Cell",
         )}
         raw_tables = {}
 
@@ -1496,8 +1593,11 @@ def main():
                 "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-ZeroTgt+Bet",
                 "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2", "CAL-SWITCH-LODO",
                 "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell",
-                "ABSTAIN-Gate-Bet-Simul30", "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26",
-                "CAL-SWITCH-EB-Tight", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                "ABSTAIN-Gate-EmpBern-Simul30", "ABSTAIN-Gate-Bet-Simul30",
+                "CAL-SWITCH-EB", "CAL-SWITCH-EB-Exact26", "CAL-SWITCH-EB-Tight",
+                "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                "CAL-SWITCH-Bet-REP2-Z2", "CAL-SWITCH-Bet-REP2-Simul30",
+                "SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP-REP2-Simul30",
                 "SPLIT-EB+REP-Cell",
             )
             for cn in all_ctrl_names:
@@ -1563,15 +1663,19 @@ def main():
             }
             for cn in (
                 "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
-                "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
-                "CAL-SWITCH-EB", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+                "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Simul", "ABSTAIN-Gate-EB-Cell",
+                "ABSTAIN-Gate-EmpBern-Simul30", "ABSTAIN-Gate-Bet-Simul30",
+                "CAL-SWITCH-EB", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                "CAL-SWITCH-Bet-REP2-Z2", "CAL-SWITCH-Bet-REP2-Simul30",
+                "SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP-REP2-Simul30",
+                "SPLIT-EB+REP-Cell",
             ):
                 cu = [rmap[cn]["u"][i] for i in h_idx]
                 comp_h = {}
                 p_h = {}
                 for pol in ALL_14_BASELINES:
                     up = [base_vecs[pol]["u"][i] for i in h_idx]
-                    st_h = cluster_paired_stats(h_rows, cu, up, B_boot=2000, B_perm=5000)
+                    st_h = cluster_paired_stats(h_rows, cu, up, B_boot=4000, B_perm=100000)
                     comp_h[pol] = st_h
                     p_h[pol] = st_h["p_perm_cluster"]
                 hh = apply_holm(p_h)
@@ -1592,8 +1696,12 @@ def main():
                     "n_instances": len(t_idx),
                     **{cn: round(float(np.mean([rmap[cn]["u"][i] for i in t_idx])), 4) for cn in (
                         "CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-Shrink", "CAL-SWITCH-Shrink-Z2",
-                        "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-Bet-Simul30",
-                        "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30", "SPLIT-EB+REP-Cell",
+                        "ABSTAIN-Gate-EB", "ABSTAIN-Gate-EB-Cell",
+                        "ABSTAIN-Gate-EmpBern-Simul30", "ABSTAIN-Gate-Bet-Simul30",
+                        "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-Bet-Simul30",
+                        "CAL-SWITCH-Bet-REP2-Z2", "CAL-SWITCH-Bet-REP2-Simul30",
+                        "SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP-REP2-Simul30",
+                        "SPLIT-EB+REP-Cell",
                     )},
                     **{pol: round(float(np.mean([base_vecs[pol]["u"][i] for i in t_idx])), 4) for pol in ("OS-Ship", "OS-Gate", "SR-Gate", "REP-2", "RED-2", "RED-3", "REP->RED", "SPLIT-EB", "ARR-FixedPoint", "ABSTAIN")},
                 }

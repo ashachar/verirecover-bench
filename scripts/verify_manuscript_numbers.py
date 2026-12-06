@@ -46,6 +46,24 @@ def check_macros_parity(results: dict, macros_path: Path, errors: list):
         "MathAuditQwenPrec": f"{100*results['followup_audits']['math_audit_part_a']['tier_a_clean_parser_fail_closed']['qwen2.5-7b-instruct']['verifier_precision']:.1f}\\%",
         "MathAuditGemBoxed": str(results['followup_audits']['math_audit_part_b']['gem25_math_effmax_8192']['n_boxed']),
     }
+    ctrls_1 = results['controller_evaluations']['half5050']['1.0']['controllers']
+    ctrls_2 = results['controller_evaluations']['half5050']['2.0']['controllers']
+    for cname, mname in [
+        ("CAL-SWITCH-Bet-REP2-Z2", "BetRepZtwo"),
+        ("CAL-SWITCH-Bet-REP2-Simul30", "BetRepSim"),
+        ("SPLIT-Bet+REP-OSG-Simul30", "SplitBetOsgSim"),
+        ("SPLIT-Bet+REP-REP2-Simul30", "SplitBetRepSim"),
+    ]:
+        k1, k2 = f"HalfLamOne{mname}U", f"HalfLamTwo{mname}U"
+        if cname in ctrls_1 and k1 in macros:
+            checks[k1] = f"{ctrls_1[cname]['utility']:+.4f}"
+        if cname in ctrls_2 and k2 in macros:
+            checks[k2] = f"{ctrls_2[cname]['utility']:+.4f}"
+    tb_lc = results['laundering_contrast_on_D'].get('Tier_B_ClosedAPI', {})
+    if tb_lc.get('fdr_rep_on_D') is not None and "LndTierBFdrRep" in macros:
+        checks["LndTierBFdrRep"] = f"{100*tb_lc['fdr_rep_on_D']:.1f}\\%"
+    if tb_lc.get('fdr_red_on_D') is not None and "LndTierBFdrRed" in macros:
+        checks["LndTierBFdrRed"] = f"{100*tb_lc['fdr_red_on_D']:.1f}\\%"
     for k, exp in checks.items():
         got = macros.get(k)
         if got != exp:

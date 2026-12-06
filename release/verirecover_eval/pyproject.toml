@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verirecover-eval"
-version = "1.0.0"
+version = "1.1.0"
 description = "Reproducible evaluation and adaptive test-time recovery controller harness for VeriRecover-Bench"
 readme = "README.md"
 requires-python = ">=3.10"

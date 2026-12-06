@@ -77,10 +77,13 @@ def sha256_str(s: str) -> str:
     return hashlib.sha256((s or "").encode("utf-8")).hexdigest()
 
 
-def llm_call(model_alias, prompt, temperature=0.6, max_tokens=1600, retries=4):
+def llm_call(model_alias, prompt, temperature=0.6, max_tokens=1600, retries=4, eff_max_override=None):
     kind, url, key, mname = MODEL_CONFIG[model_alias]
     # Gemini-2.5-flash uses internal thinking tokens; give generous headroom so output is never truncated
-    eff_max = max(max_tokens, 3200) if model_alias == "gemini-2.5-flash" else max_tokens
+    if eff_max_override is not None:
+        eff_max = eff_max_override
+    else:
+        eff_max = max(max_tokens, 8192) if model_alias == "gemini-2.5-flash" else max_tokens
     last_err = ""
     for attempt in range(retries):
         t0 = time.monotonic()
@@ -435,14 +438,43 @@ def norm_int_ans(s):
     return str(int(m.group(0))) if m else s
 
 
-def extract_json_dict(text):
-    m = re.search(r"\{[\s\S]*?\}", text or "")
-    if m:
-        try:
-            return json.loads(m.group(0))
-        except Exception:
-            pass
+def extract_json_dict_v2(text):
+    if not text:
+        return None
+    s = re.sub(r"```(?:json)?\s*", "", text, flags=re.I).replace("```", "").strip()
+    start = s.find("{")
+    if start >= 0:
+        depth = 0
+        for idx, ch in enumerate(s[start:], start=start):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    cand = s[start : idx + 1]
+                    for attempt_str in (cand, re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", cand)):
+                        try:
+                            d = json.loads(attempt_str)
+                            if isinstance(d, dict) and str(d.get("verdict", "")).upper() in ("PASS", "FAIL"):
+                                return d
+                        except Exception:
+                            pass
+                    break
+    mv = re.search(r'"?verdict"?\s*:\s*"?(PASS|FAIL)"?', s, re.I)
+    if mv:
+        me = re.search(r'"?error_class"?\s*:\s*"?(none|arithmetic_algebra|setup_logic|incomplete)"?', s, re.I)
+        mc = re.search(r'"?confidence"?\s*:\s*([0-9]+(?:\.[0-9]+)?)', s, re.I)
+        return {
+            "verdict": mv.group(1).upper(),
+            "error_class": (me.group(1).lower() if me else ("none" if mv.group(1).upper() == "PASS" else "setup_logic")),
+            "confidence": float(mc.group(1)) if mc else 0.7,
+            "diagnostic": "Regex-recovered verdict",
+        }
     return None
+
+
+def extract_json_dict(text):
+    return extract_json_dict_v2(text)
 
 
 def score_math(text, task, verifier_model):
@@ -453,15 +485,19 @@ def score_math(text, task, verifier_model):
     v_prompt = (
         "You are an independent Olympiad mathematics verifier. Audit the candidate solution step-by-step for arithmetic, "
         "algebraic, case-counting, or setup errors. Do not assume it is correct; explicitly verify key equations.\n"
-        "Respond ONLY with a valid JSON object:\n"
+        "Do NOT write any step-by-step essay, markdown, or preamble. Start your response immediately with '{' and end with '}'.\n"
+        "Respond ONLY with a valid single-line JSON object (do NOT put unescaped backslashes inside JSON strings):\n"
         '{"verdict": "PASS" or "FAIL", "error_class": "none" or "arithmetic_algebra" or "setup_logic" or "incomplete", "confidence": 0.0 to 1.0, "diagnostic": "one crisp sentence identifying the exact first mistake or confirming verification"}\n\n'
         f"PROBLEM:\n{task['prompt_text']}\n\nCANDIDATE SOLUTION:\n{text[:3000]}"
     )
-    vr = llm_call(verifier_model, v_prompt, temperature=0.0, max_tokens=260)
-    vd = extract_json_dict(vr["content"]) if vr["ok"] else None
+    is_thinking_verifier = verifier_model == "gemini-2.5-flash"
+    v_mtok = 4096 if is_thinking_verifier else 1000
+    vr = llm_call(verifier_model, v_prompt, temperature=0.0, max_tokens=v_mtok, eff_max_override=v_mtok)
+    vd = extract_json_dict_v2(vr["content"]) if vr["ok"] else None
     v_toks = vr["prompt_tokens"] + vr["completion_tokens"]
     if not vd or str(vd.get("verdict", "")).upper() not in ("PASS", "FAIL"):
-        return {"v_pass": True, "y_gold": y_gold, "err_class": "none", "v_conf": 0.5, "diag": "", "pred_ans": pred, "v_tokens": v_toks, "v_latency_ms": vr["latency_ms"]}
+        # Strict FAIL-CLOSED fallback (zero fail-open ship-on-crash)
+        return {"v_pass": False, "y_gold": y_gold, "err_class": "parse_error", "v_conf": 0.0, "diag": "Malformed verifier JSON (fail-closed).", "pred_ans": pred, "v_tokens": v_toks, "v_latency_ms": vr["latency_ms"]}
     v_pass = str(vd["verdict"]).upper() == "PASS"
     ecls = "none" if v_pass else str(vd.get("error_class", "setup_logic")).lower()
     if ecls not in ("none", "arithmetic_algebra", "setup_logic", "incomplete"):

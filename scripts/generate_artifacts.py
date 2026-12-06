@@ -113,10 +113,13 @@ def tex_escape(s):
     return s.replace("_", "\\_").replace("->", "$\\to$")
 
 
-def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
+def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None, extra_tex_paths: list[Path] | None = None):
     used = None
-    if main_tex_path is not None and main_tex_path.exists():
-        used = set(re.findall(r"\\([A-Za-z]+)", main_tex_path.read_text(encoding="utf-8")))
+    scan_paths = [p for p in ([main_tex_path] + (extra_tex_paths or [])) if p is not None and p.exists()]
+    if scan_paths:
+        used = set()
+        for sp in scan_paths:
+            used.update(re.findall(r"\\([A-Za-z]+)", sp.read_text(encoding="utf-8")))
     lines = ["% AUTO-GENERATED FROM outputs/confirmatory_results.json (used macros only) - DO NOT EDIT MANUALLY!"]
     macro_count = 0
     def add(name, val):
@@ -169,6 +172,11 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
         add(f"Lnd{pref}DiffPP", f"{100*r['mean_diff']:+.2f}~pp")
         add(f"Lnd{pref}Ratio", f"{(r['L_REP']/r['L_RED']):.2f}$\\times$" if r["L_RED"] > 1e-9 else "$\\infty$")
         add(f"Lnd{pref}P", fmt_p_math(r["p_perm_cluster"]))
+        if "fdr_rep_on_D" in r and r["fdr_rep_on_D"] is not None:
+            add(f"Lnd{pref}FdrRep", f"{100*r['fdr_rep_on_D']:.1f}\\%")
+            add(f"Lnd{pref}FdrRed", f"{100*r['fdr_red_on_D']:.1f}\\%")
+            add(f"Lnd{pref}FdrRv", f"{100*r['fdr_rv_on_D']:.1f}\\%")
+            add(f"Lnd{pref}FdrDiffPP", f"{100*r['fdr_diff']:+.1f}~pp")
 
     for k, kw in ((1, "One"), (2, "Two"), (3, "Three")):
         b = d["bcb_visible_test_ablation"][f"k={k}"]
@@ -179,7 +187,11 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
         add(f"BcbK{kw}P", fmt_p_math(b["p_perm_cluster"]))
 
     hz = d["competing_risks_hazards"]["ALL_SUITES"]
-    add("HzNRej", f"{hz['n_rej']:,}")
+    n_rej_total = hz["n_rej"]
+    n_d_all = lc["ALL_SUITES"]["n_D"]
+    add("HzNRej", f"{n_rej_total:,}")
+    add("HzNDAll", f"{n_d_all:,}")
+    add("HzNRAll", f"{n_rej_total - n_d_all:,}")
     for arm in ("REP", "RV", "RED"):
         h = hz[arm]
         add(f"Hz{arm}AOne", f"{h['a1']:.4f}")
@@ -200,6 +212,7 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
                 ("CAL-SWITCH-LODO", "Lodo"),
                 ("ABSTAIN-Gate-EB", "AbstEb"),
                 ("ABSTAIN-Gate-EB-Simul", "AbstSim"),
+                ("ABSTAIN-Gate-EmpBern-Simul30", "AbstEbSim"),
                 ("ABSTAIN-Gate-EB-Cell", "AbstCell"),
                 ("ABSTAIN-Gate-Bet-Simul30", "AbstBetSim"),
                 ("CAL-SWITCH-EB", "FullEb"),
@@ -207,8 +220,14 @@ def write_macros(d: dict, out_path: Path, main_tex_path: Path | None = None):
                 ("CAL-SWITCH-EB-Tight", "TightEb"),
                 ("CAL-SWITCH-Bet-Z2", "BetZtwo"),
                 ("CAL-SWITCH-Bet-Simul30", "BetSim"),
+                ("CAL-SWITCH-Bet-REP2-Z2", "BetRepZtwo"),
+                ("CAL-SWITCH-Bet-REP2-Simul30", "BetRepSim"),
+                ("SPLIT-Bet+REP-OSG-Simul30", "SplitBetOsgSim"),
+                ("SPLIT-Bet+REP-REP2-Simul30", "SplitBetRepSim"),
                 ("SPLIT-EB+REP-Cell", "SplitRepCell"),
             ]:
+                if cname not in e["controllers"]:
+                    continue
                 c = e["controllers"][cname]
                 add(f"{mtag}{ltag}{ctag}U", fmt_s(c["utility"]))
                 add(f"{mtag}{ltag}{ctag}Acc", fmt_u(c["acc_shipped"]))
@@ -416,15 +435,16 @@ def write_tables(d: dict, tab_dir: Path):
         ("Code_Only_Tier_A", "\\quad \\emph{-- Code-Only Tier A Local (BCB + LCB)}"),
         ("Tier_B_ClosedAPI", "\\textbf{Tier B APIs (Claude + Gemini)}"),
         ("Tier_B_pddl_abstract", "\\quad \\emph{-- Tier B on Planetarium Abstract-Init}"),
-        ("Clean_Matched_Tier_B", "\\quad \\emph{-- Clean-Matched Tier B (excl.\\ Haiku-PDDL and Gem2.5-Math)}"),
-        ("Tier_A_OpenWeight", "\\textbf{Tier A Local Small Models (Qwen2.5-7B + Phi-4-Mini)}"),
+        ("Clean_Matched_Tier_B", "\\quad \\emph{-- Clean-Matched Tier B}"),
+        ("Tier_A_OpenWeight", "\\textbf{Tier A Local (Qwen2.5-7B + Phi-4-Mini)}"),
         ("Clean_Cells_Tier_A", "\\quad \\emph{-- Clean Tier A (Code + Math)}"),
         ("ALL_SUITES", "\\textbf{All 5 Suites Pooled (6 Models)}"),
     ]
     t = [
-        "\\begin{tabular}{@{}lrrrrrrr@{}}",
+        "{\\setlength{\\tabcolsep}{2.4pt}",
+        "\\begin{tabular}{@{}lrrrrrrrrr@{}}",
         "\\toprule",
-        "Suite / Slice & $n_D$ & Clust. & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ & $L_{\\text{RV}|D}$ & Diff (95\\% CI) & $p_{\\text{perm}}$ \\\\",
+        "Suite / Slice & $n_D$ & Cl. & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ & $L_{\\text{RV}|D}$ & Diff [95\\% CI] & $p$ & FDR$_{\\text{REP}}$ & FDR$_{\\text{RED}}$ \\\\",
         "\\midrule",
     ]
     for key, lbl in rows_l:
@@ -433,59 +453,69 @@ def write_tables(d: dict, tab_dir: Path):
         r = lc[key]
         if key == "pddl_stratified":
             t.append("\\midrule")
-        ci = f"[{100*r['ci95_cluster'][0]:+.1f}, {100*r['ci95_cluster'][1]:+.1f}]"
+        ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
+        frep = fmt_pct(r["fdr_rep_on_D"], 1) if r.get("fdr_rep_on_D") is not None else "--"
+        fred = fmt_pct(r["fdr_red_on_D"], 1) if r.get("fdr_red_on_D") is not None else "--"
         t.append(
             f"{lbl} & {r['n_D']} & {r['n_clusters']} & {fmt_pct(r['L_REP'], 1)} & {fmt_pct(r['L_RED'], 1)} & "
-            f"{fmt_pct(r['L_RV'], 1)} & {100*r['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+            f"{fmt_pct(r['L_RV'], 1)} & {100*r['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(r['p_perm_cluster'])} & {frep} & {fred} \\\\"
         )
     t += [
         "\\midrule",
-        "\\multicolumn{8}{@{}l}{\\emph{Controlled BigCodeBench Visible-Test Strength Ablation (matched $D_{k=2}$ trajectories under $v_{k\\in\\{1,2,3\\}}$):}} \\\\",
+        "\\multicolumn{10}{@{}l}{\\emph{Controlled BigCodeBench Visible-Test Strength Ablation (matched $D_{k=2}$ trajectories under $v_{k\\in\\{1,2,3\\}}$):}} \\\\",
     ]
     for k in (1, 2, 3):
         b = d["bcb_visible_test_ablation"][f"k={k}"]
-        ci = f"[{100*b['ci95_cluster'][0]:+.1f}, {100*b['ci95_cluster'][1]:+.1f}]"
+        ci = f"[{100*b['ci95_cluster'][0]:+.1f},{100*b['ci95_cluster'][1]:+.1f}]"
         t.append(
             f"\\quad BigCodeBench $k={k}$ (prec.\\ {fmt_pct(b['verifier_precision'], 1)}) & {b['matched_D2_n']} & {b['n_clusters']} & "
             f"{fmt_pct(b['L_REP_under_vk'], 1)} & {fmt_pct(b['L_RED_under_vk'], 1)} & -- & "
-            f"{100*b['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(b['p_perm_cluster'])} \\\\"
+            f"{100*b['mean_diff']:+.1f}\\,pp {ci} & {fmt_p(b['p_perm_cluster'])} & -- & -- \\\\"
         )
-    t += ["\\bottomrule", "\\end{tabular}"]
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_laundering.tex").write_text("\n".join(t) + "\n")
 
-    # 2. Main Frozen half5050 Table (homogeneous columns; Acc/Wr live cleanly in Table 3)
+    # 2. Main Frozen half5050 Table (landscape 595pt)
     h = d["controller_evaluations"]["half5050"]
     zab_h = d.get("z_granularity_ablation", {}).get("half5050", {})
     t = [
+        "{\\setlength{\\tabcolsep}{1.0pt}",
         "\\begin{tabular}{@{}lrrrrrr@{}}",
         "\\toprule",
-        "Policy / Controller & $\\lambda=0.0$ ($C_{\\text{Tot}}$) & $\\lambda=0.5$ ($C_{\\text{Tot}}$) & $\\lambda=1.0$ ($C_{\\text{Tot}}$) & $\\lambda=2.0$ ($C_{\\text{Tot}}$) & Shrink $-$ Row ($\\lambda{=}1$, 95\\% CI / $p_{G56}$) & Shrink $-$ Row ($\\lambda{=}2$, 95\\% CI / $p_{G56}$) \\\\",
+        "Policy / Controller & $\\lambda{=}0$($C$) & $\\lambda{=}.5$($C$) & $\\lambda{=}1$($C$) & $\\lambda{=}2$($C$) & Sh$-$Row($\\lambda{=}1$) & Sh$-$Row($\\lambda{=}2$) \\\\",
         "\\midrule",
     ]
     ctrl_rows = [
-        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink} (within-cell EB, $|\\mathcal{Z}|=5$)"),
-        ("CAL-SWITCH-Shrink-Z2", "\\textbf{CAL-SWITCH-Shrink} (within-cell EB, $|\\mathcal{Z}|=2$)"),
-        ("CAL-SWITCH-Bet-Z2", "\\textbf{CAL-SWITCH-Bet} (Thm.\\ 4, $|\\mathcal{Z}|=2$, $\\delta/7$)"),
-        ("CAL-SWITCH-Bet-Simul30", "CAL-SWITCH-Bet (Thm.\\ 4, Sim-30, $\\delta/210$)"),
-        ("CAL-SWITCH-ZeroTgt+Bet", "CAL-SWITCH-ZeroTgt+Bet (0 tgt gold)"),
-        ("CAL-SWITCH-ZeroTgt+EB", "CAL-SWITCH-ZeroTgt+EB (Cor.\\ 3.1 + ZeroTgt)"),
-        ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt (0 tgt gold)"),
-        ("ABSTAIN-Gate-Bet-Simul30", "ABSTAIN-Gate-Bet (Sim-30, $\\delta/30$)"),
-        ("ABSTAIN-Gate-EB-Cell", "ABSTAIN-Gate-EB (Cor.\\ 3.1, $|\\mathcal{M}|=1$)"),
-        ("CAL-SWITCH-EB-Tight", "CAL-SWITCH-EB (Thm.\\ 3, tight $|\\mathcal{Z}|=2$)"),
-        ("CAL-SWITCH-EB", "CAL-SWITCH-EB (Thm.\\ 3, cons.\\ 40)"),
-        ("CAL-SWITCH-LODO", "CAL-SWITCH-LODO (0 tgt-dom gold)"),
+        ("CAL-SWITCH-Shrink", "\\textbf{CAL-SWITCH-Shrink}($Z_5$)"),
+        ("CAL-SWITCH-Shrink-Z2", "\\textbf{CAL-SWITCH-Shrink}($Z_2$)"),
+        ("CAL-SWITCH-Bet-Z2", "\\textbf{CAL-SWITCH-Bet}(OSG,$Z_2$)"),
+        ("CAL-SWITCH-Bet-Simul30", "CAL-SWITCH-Bet(OSG,S30)"),
+        ("CAL-SWITCH-Bet-REP2-Z2", "\\textbf{CAL-SWITCH-Bet}(REP2,$Z_2$)"),
+        ("CAL-SWITCH-Bet-REP2-Simul30", "CAL-SWITCH-Bet(REP2,S30)"),
+        ("SPLIT-Bet+REP-OSG-Simul30", "SPLIT-Bet+REP(OSG,S30)"),
+        ("SPLIT-Bet+REP-REP2-Simul30", "SPLIT-Bet+REP(REP2,S30)"),
+        ("CAL-SWITCH-ZeroTgt+Bet", "ZeroTgt+Bet"),
+        ("CAL-SWITCH-ZeroTgt+EB", "ZeroTgt+EmpBern"),
+        ("CAL-SWITCH-ZeroTgt", "CAL-SWITCH-ZeroTgt"),
+        ("ABSTAIN-Gate-Bet-Simul30", "Abst-Gate-Bet(S30)"),
+        ("ABSTAIN-Gate-EmpBern-Simul30", "Abst-EmpBern(S30)"),
+        ("ABSTAIN-Gate-EB-Cell", "Abst-EmpBern($M_1$)"),
+        ("CAL-SWITCH-EB-Tight", "CAL-SWITCH-EmpBern($Z_2$)"),
+        ("CAL-SWITCH-EB", "CAL-SWITCH-EmpBern(40)"),
+        ("CAL-SWITCH-LODO", "CAL-SWITCH-LODO"),
     ]
     for cn, lbl in ctrl_rows:
-        vals = [f"{fmt_s(h[ls]['controllers'][cn]['utility'])} ({h[ls]['controllers'][cn]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        if cn not in h["1.0"]["controllers"]:
+            continue
+        vals = [f"{fmt_s(h[ls]['controllers'][cn]['utility'], 2)}({h[ls]['controllers'][cn]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
         if cn == "CAL-SWITCH-Shrink":
-            c1 = "\\emph{Reference controller}"
-            c2 = "\\emph{Reference controller}"
-        elif cn == "CAL-SWITCH-Shrink-Z2" and "CAL-SWITCH-Shrink-Z2" in h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]:
+            c1 = "\\emph{Reference}"
+            c2 = "\\emph{Reference}"
+        elif cn in h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]:
             d1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
             d2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][cn]
-            c1 = f"{fmt_s(d1['mean_diff'])} [{d1['ci95_cluster'][0]:+.3f}, {d1['ci95_cluster'][1]:+.3f}] ({fmt_p(d1['p_perm_cluster'])})"
-            c2 = f"{fmt_s(d2['mean_diff'])} [{d2['ci95_cluster'][0]:+.3f}, {d2['ci95_cluster'][1]:+.3f}] ({fmt_p(d2['p_perm_cluster'])})"
+            c1 = f"{fmt_s(d1['mean_diff'], 2)}[{d1['ci95_cluster'][0]:+.2f},{d1['ci95_cluster'][1]:+.2f}]({fmt_p(d1['p_perm_cluster']).replace(' ', '')})"
+            c2 = f"{fmt_s(d2['mean_diff'], 2)}[{d2['ci95_cluster'][0]:+.2f},{d2['ci95_cluster'][1]:+.2f}]({fmt_p(d2['p_perm_cluster']).replace(' ', '')})"
         else:
             c1 = "--"
             c2 = "--"
@@ -497,34 +527,35 @@ def write_tables(d: dict, tab_dir: Path):
         "REP->RED", "ARR-FixedPoint", "SPLIT-EB", "ABSTAIN",
     ]
     for pol in base_order:
-        vals = [f"{fmt_s(h[ls]['baselines'][pol]['utility'])} ({h[ls]['baselines'][pol]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        vals = [f"{fmt_s(h[ls]['baselines'][pol]['utility'], 2)}({h[ls]['baselines'][pol]['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
         c1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
         c2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pol]
-        ci1 = f"[{c1['ci95_cluster'][0]:+.3f}, {c1['ci95_cluster'][1]:+.3f}]"
-        ci2 = f"[{c2['ci95_cluster'][0]:+.3f}, {c2['ci95_cluster'][1]:+.3f}]"
-        s1 = f"{fmt_s(c1['mean_diff'])} {ci1} ({fmt_p(c1['p_holm_global56'])})"
-        s2 = f"{fmt_s(c2['mean_diff'])} {ci2} ({fmt_p(c2['p_holm_global56'])})"
-        t.append(f"\\texttt{{{tex_escape(pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
-    # Post-hoc diagnostic comparators requested during peer review
+        ci1 = f"[{c1['ci95_cluster'][0]:+.2f},{c1['ci95_cluster'][1]:+.2f}]"
+        ci2 = f"[{c2['ci95_cluster'][0]:+.2f},{c2['ci95_cluster'][1]:+.2f}]"
+        s1 = f"{fmt_s(c1['mean_diff'], 2)}{ci1}({fmt_p(c1['p_holm_global56']).replace(' ', '')})"
+        s2 = f"{fmt_s(c2['mean_diff'], 2)}{ci2}({fmt_p(c2['p_holm_global56']).replace(' ', '')})"
+        disp_pol = "SPLIT-EmpBayes" if pol == "SPLIT-EB" else pol
+        t.append(f"\\texttt{{{tex_escape(disp_pol)}}} & {' & '.join(vals)} & {s1} & {s2} \\\\")
+    if "SPLIT-EB+REP-Cell" in h["1.0"]["controllers"]:
+        vals_sp = [f"{fmt_s(h[ls]['controllers']['SPLIT-EB+REP-Cell']['utility'], 2)}({h[ls]['controllers']['SPLIT-EB+REP-Cell']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
+        cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP-Cell"]
+        sr1 = f"{fmt_s(cr1['mean_diff'], 2)}[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
+        sr2 = f"{fmt_s(cr2['mean_diff'], 2)}[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
+        t.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ cell) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
+    # Post-hoc global oracle pool comparator
     if "posthoc_baselines" in h["1.0"] and "SPLIT-EB+REP" in h["1.0"]["posthoc_baselines"]:
         t += [
             "\\midrule",
-            "\\multicolumn{7}{@{}l}{\\emph{Post-hoc empirical-best comparators (unadjusted $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
+            "\\multicolumn{7}{@{}l}{\\emph{Post-hoc global-pool empirical comparator (unadjusted $p_{\\text{perm}}$ vs.\\ Shrink):}} \\\\",
         ]
-        for pkey, plbl in [
-            ("SPLIT-EB+REP-Cell", "\\texttt{SPLIT-EB+REP} ($|\\mathcal{Z}|=1$ per-cell, $K=50$)"),
-            ("SPLIT-EB+REP", "\\texttt{SPLIT-EB+REP} ($|\\mathcal{Z}|=1$ global pool)"),
-        ]:
-            if pkey in h["1.0"]["controllers"]:
-                vals_sp = [f"{fmt_s(h[ls]['controllers'][pkey]['utility'])} ({h[ls]['controllers'][pkey]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-            else:
-                vals_sp = [f"{fmt_s(h[ls]['posthoc_baselines'][pkey]['utility'])} ({h[ls]['posthoc_baselines'][pkey]['c_total']:.2f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
-            cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pkey]
-            cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"][pkey]
-            sr1 = f"{fmt_s(cr1['mean_diff'])} [{cr1['ci95_cluster'][0]:+.3f}, {cr1['ci95_cluster'][1]:+.3f}] ({fmt_p(cr1['p_perm_cluster'])})"
-            sr2 = f"{fmt_s(cr2['mean_diff'])} [{cr2['ci95_cluster'][0]:+.3f}, {cr2['ci95_cluster'][1]:+.3f}] ({fmt_p(cr2['p_perm_cluster'])})"
-            t.append(f"{plbl} & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
-    t += ["\\bottomrule", "\\end{tabular}"]
+        vals_sp = [f"{fmt_s(h[ls]['posthoc_baselines']['SPLIT-EB+REP']['utility'], 2)}({h[ls]['posthoc_baselines']['SPLIT-EB+REP']['c_total']:.1f})" for ls in ("0.0", "0.5", "1.0", "2.0")]
+        cr1 = h["1.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+        cr2 = h["2.0"]["controllers"]["CAL-SWITCH-Shrink"]["comparisons"]["SPLIT-EB+REP"]
+        sr1 = f"{fmt_s(cr1['mean_diff'], 2)}[{cr1['ci95_cluster'][0]:+.2f},{cr1['ci95_cluster'][1]:+.2f}]({fmt_p(cr1['p_perm_cluster']).replace(' ', '')})"
+        sr2 = f"{fmt_s(cr2['mean_diff'], 2)}[{cr2['ci95_cluster'][0]:+.2f},{cr2['ci95_cluster'][1]:+.2f}]({fmt_p(cr2['p_perm_cluster']).replace(' ', '')})"
+        t.append(f"\\texttt{{SPLIT-EmpB.+REP}}($Z_1$ pool) & {' & '.join(vals_sp)} & {sr1} & {sr2} \\\\")
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_main_half5050.tex").write_text("\n".join(t) + "\n")
 
     # 3. Per-Suite, Healthy-4 & Tier A/B Table
@@ -534,103 +565,127 @@ def write_tables(d: dict, tab_dir: Path):
     tr_half = d["tier_a_vs_tier_b_evaluations"]["half5050"]
     c8 = ("CAL-SWITCH-Shrink", "CAL-SWITCH-Bet-Z2", "CAL-SWITCH-ZeroTgt+Bet", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-2", "REP-2")
     t = [
+        "{\\setlength{\\tabcolsep}{2.2pt}",
         "\\begin{tabular}{@{}lrrrrrrrr@{}}",
         "\\toprule",
-        "Slice ($\\lambda=1.0$ / $\\lambda=2.0$) & Shrink & Bet ($|\\mathcal{Z}|=2$) & ZT+Bet & Abst-Cell & SPLIT-EB & ARR-FP & RED-2 & REP-2 \\\\",
-        "\\midrule",
+        "Slice & Shrink & Bet($Z_2$) & ZT+Bet & Abst-EB & SPLIT & ARR-FP & RED-2 & REP-2 \\\\",
     ]
-    for s in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
-        d1, d2 = pd_half["1.0"][s], pd_half["2.0"][s]
-        cols = [f"{fmt_s(d1[k], 3)}/{fmt_s(d2[k], 3)}" for k in c8]
-        t.append(f"{SUITE_SHORT[s]} (test) & {' & '.join(cols)} \\\\")
-    t.append("\\midrule")
-    for lbl, h4obj in [("\\textbf{Healthy-4 (half5050, $M{=}200$)}", h4_half), ("\\textbf{Healthy-4 (cv5, $K{=}400$)}", h4_cv)]:
-        e1, e2 = h4obj["1.0"], h4obj["2.0"]
-        def _g(e, k):
-            return e["controllers"][k]["utility"] if k in e["controllers"] else e["baselines"][k]
-        cols = [f"{fmt_s(_g(e1, k), 3)}/{fmt_s(_g(e2, k), 3)}" for k in c8]
-        t.append(f"{lbl} & {' & '.join(cols)} \\\\")
-    t.append("\\midrule")
-    for tkey, tlbl in [("Tier_A_OpenWeight", "Tier A Open-Weight (half5050)"), ("Tier_B_ClosedAPI", "Tier B Closed-API (half5050)")]:
-        e1, e2 = tr_half["1.0"][tkey], tr_half["2.0"][tkey]
-        cols = [f"{fmt_s(e1[k], 3)}/{fmt_s(e2[k], 3)}" for k in c8]
-        t.append(f"{tlbl} & {' & '.join(cols)} \\\\")
-    t += ["\\bottomrule", "\\end{tabular}"]
+    for lidx, (ls, lhdr) in enumerate((("1.0", "$\\lambda=1.0$"), ("2.0", "$\\lambda=2.0$"))):
+        t.append("\\midrule")
+        t.append(f"\\multicolumn{{9}}{{@{{}}l}}{{\\textit{{{lhdr}}}}} \\\\")
+        d_s = pd_half[ls]
+        for s in ("lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"):
+            cols = [fmt_s(d_s[s][k], 2) for k in c8]
+            t.append(f"{SUITE_SHORT[s]} & {' & '.join(cols)} \\\\")
+        for lbl, h4obj in [("\\textbf{Healthy-4 (h50)}", h4_half[ls]), ("\\textbf{Healthy-4 (cv5)}", h4_cv[ls])]:
+            def _g(e, k):
+                return e["controllers"][k]["utility"] if k in e["controllers"] else e["baselines"][k]
+            cols = [fmt_s(_g(h4obj, k), 2) for k in c8]
+            t.append(f"{lbl} & {' & '.join(cols)} \\\\")
+        for tkey, tlbl in [("Tier_A_OpenWeight", "Tier A Local"), ("Tier_B_ClosedAPI", "Tier B API")]:
+            cols = [fmt_s(tr_half[ls][tkey][k], 2) for k in c8]
+            t.append(f"{tlbl} & {' & '.join(cols)} \\\\")
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_cv5_healthy4.tex").write_text("\n".join(t) + "\n")
 
-    # 4. Single-Model (|M|=1) Finite-Sample Certificates Table (Betting E-Value Thm. 3B vs. Maurer-Pontil EB Thm. 3 / Cor. 3.1)
+    # 4. Single-Model (|M|=1) Finite-Sample Certificates Table (portrait 345pt)
     ebc = d["eb_activation_curve_single_model"]
+    def _sc(v):
+        return "--" if v is None else f"{v:+.2f}".replace("+0.", "+.").replace("-0.", "-.")
+    def _uc(x):
+        return "1.0" if x >= 0.995 else (f"{x:.2f}"[1:] if 0.0 <= x < 1.0 else f"{x:.2f}")
     t = [
-        "\\begin{tabular}{@{}rrrrrrr@{}}",
+        "{\\setlength{\\tabcolsep}{1.9pt}",
+        "\\begin{tabular}{@{}lrrrrrr@{}}",
         "\\toprule",
-        "$\\lambda$ / $K$ Resamples & Bet ($|\\mathcal{Z}|=2, \\delta/7$) & Bet (Sim-30, $\\delta/210$) & Abst-Bet ($\\delta/30$) & Abst-EB ($L_1$) & Exact-EB (26) & Bet Healthy-29 (Sim-30) \\\\",
+        "$\\lambda/K$ & Bet$Z_2$ & BetS30 & AbsBet & AbsEB & ExEB & Hlt29 \\\\",
         "\\midrule",
     ]
-    for ls, lhdr in (("1.0", "$\\lambda=1.0$"), ("2.0", "$\\lambda=2.0$")):
+    for ls, lhdr in (("1.0", "1"), ("2.0", "2")):
         if ls == "2.0":
             t.append("\\midrule")
         for ks in ("20", "50", "100", "250", "500"):
             e = ebc[ls][ks]
             def _cell(k):
                 v = e[k]
-                return f"{v['switch_rate']:.2f} / {v['gain_over_OS_Gate']:+.3f} / {v['zero_slack_safety']:.3f}"
+                return f"{_uc(v['switch_rate'])}/{_sc(v['gain_over_OS_Gate'])}/{_uc(v['zero_slack_safety'])}"
             t.append(
-                f"{lhdr}, $K={ks}$ & {_cell('bet_z2_1_collapsed')} & {_cell('bet_z2_30_collapsed')} & "
+                f"{lhdr}/{ks} & {_cell('bet_z2_1_collapsed')} & {_cell('bet_z2_30_collapsed')} & "
                 f"{_cell('abstain_bet_30_collapsed')} & {_cell('abstain_eb_1_collapsed')} & "
                 f"{_cell('full_eb_26_collapsed')} & {_cell('bet_z2_30_healthy29')} \\\\"
             )
-    t += ["\\bottomrule", "\\end{tabular}"]
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_eb_certificates.tex").write_text("\n".join(t) + "\n")
 
-    # 5. LOCO Audit Table
+    # 5. LOCO Audit Table (portrait 345pt)
     loco = d["loco_prediction_transparent_30cells"]
     t = [
+        "{\\setlength{\\tabcolsep}{2.2pt}",
         "\\begin{tabular}{@{}lrrrrr@{}}",
         "\\toprule",
-        "LOCO Task (30 Cells, MAE / Sign Acc.) & \\texttt{P\\_decomp} & \\texttt{P\\_diag\\_eb} & \\texttt{R1\\_model} & \\texttt{R2\\_ols} & \\texttt{R3\\_global} \\\\",
+        "LOCO Task (MAE / Sign) & \\texttt{P\\_dec} & \\texttt{P\\_diag} & \\texttt{R1\\_mod} & \\texttt{R2\\_ols} & \\texttt{R3\\_glob} \\\\",
         "\\midrule",
     ]
     for tk, lbl in [
-        ("REP2_vs_SRShip_lam0", "\\texttt{REP-2} $-$ \\texttt{SR-Ship} ($\\lambda=0.0$)"),
-        ("REP2_vs_RED2_lam0", "\\texttt{REP-2} $-$ \\texttt{RED-2} ($\\lambda=0.0$)"),
-        ("REP2_vs_RED2_lam1", "\\texttt{REP-2} $-$ \\texttt{RED-2} ($\\lambda=1.0$)"),
+        ("REP2_vs_SRShip_lam0", "\\texttt{REP2}$-$\\texttt{SRShip} ($\\lambda{=}0$)"),
+        ("REP2_vs_RED2_lam0", "\\texttt{REP2}$-$\\texttt{RED2} ($\\lambda{=}0$)"),
+        ("REP2_vs_RED2_lam1", "\\texttt{REP2}$-$\\texttt{RED2} ($\\lambda{=}1$)"),
     ]:
         v = loco[tk]
-        cols = [f"{v['mae'][m]:.4f} / {v['sign_acc'][m]:.2f}" for m in ("P_decomp", "P_diag_eb", "R1_model_pool", "R2_twoway_ols", "R3_global_mean")]
+        cols = [f"{v['mae'][m]:.3f}/{v['sign_acc'][m]:.2f}" for m in ("P_decomp", "P_diag_eb", "R1_model_pool", "R2_twoway_ols", "R3_global_mean")]
         t.append(f"{lbl} & {' & '.join(cols)} \\\\")
-    t += ["\\bottomrule", "\\end{tabular}"]
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_loco_audit.tex").write_text("\n".join(t) + "\n")
 
-    # 6. Dual Compute, Accuracy/Wrongness, Tokens & Latency Table
+    # 6. Dual Compute, Accuracy/Wrongness, Tokens & Latency Table (portrait 345pt)
     e1, e2 = h["1.0"], h["2.0"]
+    disp_ctrl = {
+        "CAL-SWITCH-Bet-Z2": "CAL-SWITCH-Bet (OSG, Z2)",
+        "CAL-SWITCH-Bet-Simul30": "CAL-SWITCH-Bet (OSG, S30)",
+        "CAL-SWITCH-Bet-REP2-Z2": "CAL-SWITCH-Bet (REP2, Z2)",
+        "CAL-SWITCH-Bet-REP2-Simul30": "CAL-SWITCH-Bet (REP2, S30)",
+        "SPLIT-Bet+REP-REP2-Simul30": "SPLIT-Bet+REP (REP2, S30)",
+        "CAL-SWITCH-ZeroTgt+EB": "CAL-SWITCH-ZeroTgt+EmpB",
+        "ABSTAIN-Gate-Bet-Simul30": "ABSTAIN-Gate-Bet (S30)",
+        "ABSTAIN-Gate-EmpBern-Simul30": "ABSTAIN-Gate-EmpB (S30)",
+        "ABSTAIN-Gate-EB-Cell": "ABSTAIN-Gate-EmpB (Cell)",
+        "SPLIT-EB+REP-Cell": "SPLIT-EmpB+REP (Cell)",
+        "SPLIT-EB": "SPLIT-EmpBayes",
+    }
     t = [
-        "\\begin{tabular}{@{}lrrrrrrrrr@{}}",
+        "{\\setlength{\\tabcolsep}{2.0pt}",
+        "\\begin{tabular}{@{}lrrrrrrr@{}}",
         "\\toprule",
-        "Policy / Controller & $U_{\\lambda=1.0}$ & $U_{\\lambda=2.0}$ & Acc ($\\lambda{=}1$) & Wr ($\\lambda{=}1$) & $C_G$ ($\\lambda{=}1$) & $C_V$ ($\\lambda{=}1$) & $C_{\\text{Tot}}$ ($\\lambda{=}1$) & Tokens & Lat.\\ (s) \\\\",
+        "Policy / Controller & Acc & Wr & $C_G$ & $C_V$ & $C_{\\text{Tot}}$ & Tok & Lat(s) \\\\",
         "\\midrule",
     ]
     for nm, is_ctrl in [
         ("CAL-SWITCH-Shrink", True), ("CAL-SWITCH-Shrink-Z2", True),
         ("CAL-SWITCH-Bet-Z2", True), ("CAL-SWITCH-Bet-Simul30", True),
+        ("CAL-SWITCH-Bet-REP2-Z2", True), ("CAL-SWITCH-Bet-REP2-Simul30", True),
+        ("SPLIT-Bet+REP-REP2-Simul30", True),
         ("CAL-SWITCH-ZeroTgt+Bet", True), ("CAL-SWITCH-ZeroTgt+EB", True),
-        ("ABSTAIN-Gate-Bet-Simul30", True), ("ABSTAIN-Gate-EB-Cell", True),
+        ("ABSTAIN-Gate-Bet-Simul30", True), ("ABSTAIN-Gate-EmpBern-Simul30", True), ("ABSTAIN-Gate-EB-Cell", True),
         ("SPLIT-EB+REP-Cell", True),
         ("SPLIT-EB", False), ("ARR-FixedPoint", False), ("RED-3", False), ("RED-2", False),
         ("REP->RED", False), ("REP-2", False), ("RV-2", False), ("SR-Gate", False),
         ("SR-Ship", False), ("OS-Gate", False), ("OS-Ship", False), ("ABSTAIN", False),
     ]:
+        if is_ctrl and nm not in e1["controllers"]:
+            continue
         v1 = e1["controllers"][nm] if is_ctrl else e1["baselines"][nm]
-        v2 = e2["controllers"][nm] if is_ctrl else e2["baselines"][nm]
-        lbl = f"\\textbf{{{tex_escape(nm)}}}" if is_ctrl else f"\\texttt{{{tex_escape(nm)}}}"
+        dnm = disp_ctrl.get(nm, nm)
+        lbl = f"\\textbf{{{tex_escape(dnm)}}}" if is_ctrl else f"\\texttt{{{tex_escape(dnm)}}}"
         t.append(
-            f"{lbl} & {fmt_s(v1['utility'])} & {fmt_s(v2['utility'])} & {v1['acc_shipped']:.3f} & {v1['wrong_shipped']:.3f} & "
-            f"{v1['c_g']:.3f} & {v1['c_v']:.3f} & {v1['c_total']:.3f} & {v1['mean_tokens']:,.0f} & {v1['mean_latency_ms']/1000.0:.2f} \\\\"
+            f"{lbl} & {v1['acc_shipped']:.3f} & {v1['wrong_shipped']:.3f} & "
+            f"{v1['c_g']:.3f} & {v1['c_v']:.3f} & {v1['c_total']:.3f} & {v1['mean_tokens']:,.0f} & {v1['mean_latency_ms']/1000.0:.1f} \\\\"
         )
-    t += ["\\bottomrule", "\\end{tabular}"]
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_compute_tokens.tex").write_text("\n".join(t) + "\n")
 
-    # 7. Complete Uncensored 30-Cell Appendix Table
+    # 7. Complete Uncensored 30-Cell Appendix Table (landscape 595pt)
     t = [
+        "{\\setlength{\\tabcolsep}{2.6pt}",
         "\\begin{tabular}{@{}llrrrrrrrrrrr@{}}",
         "\\toprule",
         "Model & Suite & $c_0$ & $u_0$ & $d_0$ & $r_0$ & OS-G & REP-2 & RED-2 & RED-3 & $n_D$ & $L_{\\text{REP}|D}$ & $L_{\\text{RED}|D}$ \\\\",
@@ -650,37 +705,38 @@ def write_tables(d: dict, tab_dir: Path):
             f"{c['acc_shipped']['RED-2']:.2f} & {c['acc_shipped']['RED-3']:.2f} & "
             f"{c['n_D']} & {lr} & {ld} \\\\"
         )
-    t += ["\\bottomrule", "\\end{tabular}"]
+    t += ["\\bottomrule", "\\end{tabular}}"]
     (tab_dir / "tab_all_cells.tex").write_text("\n".join(t) + "\n")
 
-    # 8. |Z|=5 vs |Z|=2 Stratum-Granularity Ablation Table
+    # 8. |Z|=5 vs |Z|=2 Stratum-Granularity Ablation Table (portrait 345pt)
     zab = d.get("z_granularity_ablation", {})
     if zab:
         t = [
+            "{\\setlength{\\tabcolsep}{1.2pt}",
             "\\begin{tabular}{@{}llrrrr@{}}",
             "\\toprule",
-            "Split / $\\lambda$ & Controller & $|\\mathcal{Z}|=5$ ($U_\\lambda$) & $|\\mathcal{Z}|=2$ ($U_\\lambda$) & $\\Delta_{5-2}$ (95\\% CI) & $p_{\\text{perm}}$ \\\\",
+            "Split/$\\lambda$ & Ctrl & $|Z|{=}5$ & $|Z|{=}2$ & $\\Delta_{5-2}$ (pp) & $p$ \\\\",
             "\\midrule",
         ]
-        for mode, mlbl in (("half5050", "half5050 ($M{=}250$)"), ("cv5", "cv5 ($K{=}500$)")):
+        for mode, mlbl in (("half5050", "h50"), ("cv5", "cv5")):
             for ls in ("1.0", "2.0"):
                 for cname, clbl in (
-                    ("CAL-SWITCH-Shrink", "\\texttt{CAL-SWITCH-Shrink}"),
-                    ("CAL-SWITCH-ZeroTgt", "\\texttt{CAL-SWITCH-ZeroTgt}"),
-                    ("CAL-SWITCH-LODO", "\\texttt{CAL-SWITCH-LODO}"),
+                    ("CAL-SWITCH-Shrink", "Shrink"),
+                    ("CAL-SWITCH-ZeroTgt", "ZeroTgt"),
+                    ("CAL-SWITCH-LODO", "LODO"),
                 ):
                     r = zab[mode][ls][cname]
-                    ci = f"[{100*r['ci95_cluster'][0]:+.2f}, {100*r['ci95_cluster'][1]:+.2f}]"
+                    ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
                     t.append(
-                        f"{mlbl}, $\\lambda={ls}$ & {clbl} & {fmt_s(r['u_z5'])} & {fmt_s(r['u_z2'])} & "
-                        f"{100*r['mean_diff']:+.2f}\\,pp {ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
+                        f"{mlbl},$\\lambda{{=}}{ls}$ & {clbl} & {fmt_s(r['u_z5'], 3)} & {fmt_s(r['u_z2'], 3)} & "
+                        f"{100*r['mean_diff']:+.1f}{ci} & {fmt_p(r['p_perm_cluster'])} \\\\"
                     )
             if mode == "half5050":
                 t.append("\\midrule")
         t += [
             "\\midrule",
-            "\\multicolumn{6}{@{}l}{\\emph{Per-suite \\texttt{CAL-SWITCH-Shrink} breakdown on frozen \\texttt{half5050} ($\\lambda=1.0$ / $\\lambda=2.0$):}} \\\\",
-            "Suite (test, $M{=}50$) & Comparison & $|\\mathcal{Z}|=5$ & $|\\mathcal{Z}|=2$ & Fixed \\texttt{REP-2} & Shrink$_{|Z|=5}-$\\texttt{REP-2} \\\\",
+            "\\multicolumn{6}{@{}l}{\\emph{Per-suite \\texttt{Shrink} ($\\lambda{=}1.0/2.0$):}} \\\\",
+            "Suite & $\\lambda$ & $|Z|{=}5$ & $|Z|{=}2$ & \\texttt{REP2} & $\\Delta_{\\text{pp}}$ \\\\",
             "\\midrule",
         ]
         pd_h = d["per_domain_evaluations"]["half5050"]
@@ -692,13 +748,13 @@ def write_tables(d: dict, tab_dir: Path):
             d1 = s1["u_z5"] - r1
             d2 = s2["u_z5"] - r2
             t.append(
-                f"{SUITE_LABELS[s]} & $\\lambda=1.0$ / $2.0$ & "
-                f"{fmt_s(s1['u_z5'], 3)} / {fmt_s(s2['u_z5'], 3)} & "
-                f"{fmt_s(s1['u_z2'], 3)} / {fmt_s(s2['u_z2'], 3)} & "
-                f"{fmt_s(r1, 3)} / {fmt_s(r2, 3)} & "
-                f"{100*d1:+.1f} / {100*d2:+.1f}\\,pp \\\\"
+                f"{SUITE_SHORT[s]} & $1/2$ & "
+                f"{fmt_s(s1['u_z5'], 2)}/{fmt_s(s2['u_z5'], 2)} & "
+                f"{fmt_s(s1['u_z2'], 2)}/{fmt_s(s2['u_z2'], 2)} & "
+                f"{fmt_s(r1, 2)}/{fmt_s(r2, 2)} & "
+                f"{100*d1:+.1f}/{100*d2:+.1f} \\\\"
             )
-        t += ["\\bottomrule", "\\end{tabular}"]
+        t += ["\\bottomrule", "\\end{tabular}}"]
         (tab_dir / "tab_z_ablation.tex").write_text("\n".join(t) + "\n")
 
 
@@ -712,7 +768,7 @@ def make_figures(d: dict, fig_dir: Path):
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     # FIG 1: Laundering across suites & Tier A vs Tier B + BigCodeBench k=1,2,3 verifier-strength sweep
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.85), gridspec_kw={"width_ratios": [1.45, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.55), gridspec_kw={"width_ratios": [1.45, 1.0]})
     lc = d["laundering_contrast_on_D"]
     keys = ["Tier_B_ClosedAPI", "Tier_A_OpenWeight", "pddl_abstract", "lcb_code", "bcb_code", "math_aime_2024_2025", "math_omni_math"]
     labels = ["Tier B\nAPI", "Tier A\nSmall", "PDDL\nAbst.", "LCB-v6", "BCB\n(k=2)", "AIME\n24/25", "Omni-\nMATH"]
@@ -754,7 +810,7 @@ def make_figures(d: dict, fig_dir: Path):
     save_fig(fig, fig_dir, "fig1_laundering_regimes")
 
     # FIG 2: Competing-Risks Hazards + Theoretical Bellman Switching Boundaries
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.7), gridspec_kw={"width_ratios": [1.1, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.45), gridspec_kw={"width_ratios": [1.1, 1.0]})
     hz = d["competing_risks_hazards"]["ALL_SUITES"]
     cats = ["REP R1", "REP R2", "RV R1", "RV R2", "RED R1", "RED R2"]
     a_vals = [100 * hz["REP"]["a1"], 100 * hz["REP"]["a2"], 100 * hz["RV"]["a1"], 100 * hz["RV"]["a2"], 100 * hz["RED"]["a1"], 100 * hz["RED"]["a2"]]
@@ -792,12 +848,13 @@ def make_figures(d: dict, fig_dir: Path):
     h = d["controller_evaluations"]["half5050"]
     plot_items = [
         ("CAL-SWITCH-Shrink", True, PAL["vermilion"], "*", 180, "Shrink"),
-        ("CAL-SWITCH-Bet-Z2", True, PAL["teal"], "^", 95, "Bet (|Z|=2)"),
+        ("CAL-SWITCH-Bet-Z2", True, PAL["teal"], "^", 95, "Bet (OS-G, |Z|=2)"),
+        ("CAL-SWITCH-Bet-REP2-Z2", True, PAL["navy"], "v", 95, "Bet (REP-2, |Z|=2)"),
         ("CAL-SWITCH-ZeroTgt+Bet", True, PAL["plum"], "D", 70, "ZT+Bet"),
-        ("ABSTAIN-Gate-EB-Cell", True, PAL["sky"], "P", 85, "Abst-EB (cell)"),
-        ("SPLIT-EB", False, PAL["amber"], "s", 65, "SPLIT-EB"),
-        ("ARR-FixedPoint", False, PAL["navy"], "^", 60, "ARR-FP"),
-        ("RED-3", False, PAL["navy"], "v", 58, "RED-3"),
+        ("ABSTAIN-Gate-EB-Cell", True, PAL["sky"], "X", 85, "Abst-EmpBern"),
+        ("SPLIT-EB", False, PAL["amber"], "s", 65, "SPLIT-EmpBayes"),
+        ("ARR-FixedPoint", False, PAL["navy"], "P", 58, "ARR-FP"),
+        ("RED-3", False, PAL["navy"], "d", 55, "RED-3"),
         ("RED-2", False, PAL["navy"], "o", 50, "RED-2"),
         ("REP-2", False, PAL["slate"], "o", 50, "REP-2"),
         ("REP->RED", False, PAL["slate"], "x", 55, "REP->RED"),
@@ -807,14 +864,14 @@ def make_figures(d: dict, fig_dir: Path):
     ]
     # Tuned non-overlapping label offsets in display points with crisp leader lines
     offs_1 = {
-        "Shrink": (9, 5), "Bet (|Z|=2)": (-58, 12), "ZT+Bet": (18, -2), "Abst-EB (cell)": (-64, -10),
-        "SPLIT-EB": (16, -2), "ARR-FP": (20, 6), "RED-3": (-12, 22), "RED-2": (12, -18),
-        "REP-2": (-56, -2), "REP->RED": (20, -28), "SR-Gate": (-54, -18), "OS-Gate": (10, -12), "ABSTAIN": (7, 4),
+        "Shrink": (12, 10), "Bet (OS-G, |Z|=2)": (-76, 14), "Bet (REP-2, |Z|=2)": (28, -2), "ZT+Bet": (-60, 14), "Abst-EmpBern": (-64, -10),
+        "SPLIT-EmpBayes": (-14, -26), "ARR-FP": (28, -16), "RED-3": (-10, -18), "RED-2": (16, -24),
+        "REP-2": (-68, -6), "REP->RED": (-68, -22), "SR-Gate": (-54, -18), "OS-Gate": (10, -12), "ABSTAIN": (7, 4),
     }
     offs_2 = {
-        "Shrink": (9, 5), "Bet (|Z|=2)": (-58, 12), "ZT+Bet": (-38, 22), "Abst-EB (cell)": (-66, 8),
-        "SPLIT-EB": (-52, 16), "ARR-FP": (22, 10), "RED-3": (12, 18), "RED-2": (14, -4),
-        "REP-2": (-56, -12), "REP->RED": (-38, -28), "SR-Gate": (-56, -22), "OS-Gate": (10, -12), "ABSTAIN": (7, 4),
+        "Shrink": (10, 8), "Bet (OS-G, |Z|=2)": (-76, 14), "Bet (REP-2, |Z|=2)": (24, -12), "ZT+Bet": (-44, 20), "Abst-EmpBern": (-66, 8),
+        "SPLIT-EmpBayes": (-18, -26), "ARR-FP": (22, 14), "RED-3": (-10, -18), "RED-2": (14, -6),
+        "REP-2": (-58, -4), "REP->RED": (2, -40), "SR-Gate": (-58, -4), "OS-Gate": (10, -12), "ABSTAIN": (7, 4),
     }
     for ax, ls, offs, ttl in [
         (axes[0], "1.0", offs_1, "(a) Frozen Test Split ($\\lambda=1.0$, $M_{\\mathrm{test}}=250$)"),
@@ -822,18 +879,20 @@ def make_figures(d: dict, fig_dir: Path):
     ]:
         e = h[ls]
         for nm, is_c, col, mk, sz, lbl in plot_items:
+            if is_c and nm not in e["controllers"]:
+                continue
             v = e["controllers"][nm] if is_c else e["baselines"][nm]
             kw = {"edgecolors": "black", "lw": 0.6} if is_c else ({} if mk == "x" else {"edgecolors": "none"})
             ax.scatter(v["c_total"], v["utility"], color=col, marker=mk, s=sz, zorder=5 if is_c else 3, **kw)
             ox, oy = offs.get(lbl, (5, 5))
             ann_kw = {"arrowprops": dict(arrowstyle="-", color="#999999", lw=0.6, shrinkA=0, shrinkB=3)} if abs(ox) > 10 or abs(oy) > 10 else {}
             ax.annotate(lbl, (v["c_total"], v["utility"]), textcoords="offset points", xytext=(ox, oy),
-                        fontsize=7.3, fontweight="bold" if lbl in ("Shrink", "Bet (|Z|=2)", "ZT+Bet") else "normal", **ann_kw)
+                        fontsize=7.1, fontweight="bold" if lbl in ("Shrink", "Bet (OS-G, |Z|=2)", "Bet (REP-2, |Z|=2)", "ZT+Bet") else "normal", **ann_kw)
         ax.axhline(0, color=PAL["light"], lw=0.9, ls=":")
         ax.set_xlabel("Total LLM Calls $C_{\\mathrm{Tot}} = C_G + C_V$")
         ax.set_ylabel("Selective Utility $U_\\lambda$")
         ax.set_title(ttl)
-        ax.set_xlim(-0.15, 3.35)
+        ax.set_xlim(-0.15, 3.50)
         ymin = -0.04
         ymax = max(e["controllers"]["CAL-SWITCH-Shrink"]["utility"], 0.30) + 0.06
         ax.set_ylim(ymin, ymax)
@@ -841,10 +900,10 @@ def make_figures(d: dict, fig_dir: Path):
     save_fig(fig, fig_dir, "fig3_pareto_utility_compute")
 
     # FIG 4: Per-Suite Utility Heatmap + Shrink Action Mix
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.95), gridspec_kw={"width_ratios": [1.4, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.65), gridspec_kw={"width_ratios": [1.4, 1.0]})
     suites = ["lcb_code", "bcb_code", "pddl_explicit", "math_xfam", "pddl_abstract"]
     pols = ["CAL-SWITCH-Shrink", "CAL-SWITCH-ZeroTgt", "ABSTAIN-Gate-EB-Cell", "SPLIT-EB", "ARR-FixedPoint", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
-    pol_lbls = ["Shrink", "ZeroTgt", "Abst-Cell", "SPLIT-EB", "ARR-FP", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
+    pol_lbls = ["Shrink", "ZeroTgt", "Abst-EmpBern", "SPLIT-EmpBayes", "ARR-FP", "RED-3", "RED-2", "REP-2", "OS-Gate", "OS-Ship"]
     pd1 = d["per_domain_evaluations"]["half5050"]["1.0"]
     mat = np.array([[pd1[s][p] for s in suites] for p in pols])
     im = ax1.imshow(mat, cmap="RdYlGn", vmin=-0.9, vmax=0.7, aspect="auto")
@@ -881,32 +940,37 @@ def make_figures(d: dict, fig_dir: Path):
     save_fig(fig, fig_dir, "fig4_per_domain_heatmap")
 
     # FIG 5: Single-Model (|M|=1) Finite-Sample Certificate Curves on Real Organically Collapsed Cell (qwen2.5-7b | math_xfam)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.85))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.55))
     ebc = d["eb_activation_curve_single_model"]
     Ks = [20, 50, 100, 250, 500]
     series = [
-        ("bet_z2_1_collapsed", "Thm. 4 CAL-SWITCH-Bet ($|\\mathcal{Z}|=2, \\delta/7$)", PAL["navy"], "^", "-"),
+        ("bet_z2_1_collapsed", "Thm. 4 CAL-SWITCH-Bet ($|Z|=2, \\delta/7$)", PAL["navy"], "^", "-"),
         ("bet_z2_30_collapsed", "Thm. 4 CAL-SWITCH-Bet (Sim-30, $\\delta/210$)", PAL["teal"], "D", "-"),
         ("abstain_bet_30_collapsed", "ABSTAIN-Gate-Bet (Sim-30, $\\delta/30$)", PAL["sky"], "s", "--"),
-        ("abstain_eb_1_collapsed", "Cor. 3.1 ABSTAIN-Gate-EB ($L_1$)", PAL["amber"], "o", "-."),
-        ("full_eb_26_collapsed", "Thm. 3 CAL-SWITCH-EB (exact 26)", PAL["plum"], "v", ":"),
-        ("full_eb_cons_collapsed", "Thm. 3 CAL-SWITCH-EB (cons. 40)", PAL["vermilion"], "x", ":"),
+        ("abstain_eb_1_collapsed", "Cor. 3.1 ABSTAIN-Gate-EmpBern ($L_1$)", PAL["amber"], "o", "-."),
+        ("full_eb_26_collapsed", "Thm. 3 CAL-SWITCH-EmpBern (exact 26)", PAL["plum"], "v", ":"),
+        ("full_eb_cons_collapsed", "Thm. 3 CAL-SWITCH-EmpBern (cons. 40)", PAL["vermilion"], "x", ":"),
     ]
-    for ax, ls, ttl, ymax, ty in [
-        (ax1, "1.0", "(a) Bootstrap Resamples on Collapsed Verifier ($\\lambda=1.0$)", 0.78, 0.24),
-        (ax2, "2.0", "(b) Bootstrap Resamples on Collapsed Verifier ($\\lambda=2.0$)", 1.72, 0.14),
+    for ax, ls, ttl in [
+        (ax1, "1.0", "(a) Bootstrap Resamples on Collapsed Verifier ($\\lambda=1.0$)"),
+        (ax2, "2.0", "(b) Bootstrap Resamples on Collapsed Verifier ($\\lambda=2.0$)"),
     ]:
+        all_g = []
         for key, lbl, col, mk, lstyle in series:
             gn = [ebc[ls][str(k)][key]["gain_over_OS_Gate"] for k in Ks]
+            all_g.extend(gn)
             ax.plot(Ks, gn, marker=mk, color=col, ls=lstyle, lw=2.0, ms=5.8, label=lbl)
+        ymax = max(max(all_g) * 1.48, 0.22)
+        ty = 0.42 * ymax
         ax.axvline(50, color=PAL["slate"], ls=":", lw=1.2)
-        ax.text(46.5, ty, "$K_{\\mathrm{cal}}=50$", fontsize=8, color=PAL["slate"], ha="right", va="center")
+        ax.text(54.0, ty, "$K_{\\mathrm{cal}}=50$", fontsize=8, color=PAL["slate"], ha="left", va="center",
+                bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85))
         ax.set_xscale("log")
         ax.set_xticks(Ks)
         ax.set_xticklabels([str(k) for k in Ks])
         ax.xaxis.set_minor_formatter(mticker.NullFormatter())
         ax.set_ylim(-0.04 * ymax, ymax)
-        ax.set_xlabel("Bootstrap Calibration Resamples $K$ from $N=100$ (Single-Model $|\\mathcal{M}|=1$)")
+        ax.set_xlabel("Bootstrap Calibration Resamples $K$ from $N=100$ (Single-Model $|M|=1$)")
         ax.set_ylabel("Certified Utility Gain over OS-Gate")
         ax.set_title(ttl)
         ax.legend(frameon=True, facecolor="white", framealpha=0.95, loc="upper left", fontsize=7.3)
@@ -914,7 +978,7 @@ def make_figures(d: dict, fig_dir: Path):
     save_fig(fig, fig_dir, "fig5_eb_activation_curves")
 
     # FIG 6: 30-Cell LOCO Audit + Math Verifier Transfer Ablation
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.45))
     loco = d["loco_prediction_transparent_30cells"]
     tasks = [("REP2_vs_SRShip_lam0", "REP2$-$SR-Ship\n($\\lambda=0$)"),
              ("REP2_vs_RED2_lam0", "REP2$-$RED2\n($\\lambda=0$)"),
@@ -954,8 +1018,11 @@ def make_figures(d: dict, fig_dir: Path):
     ax2.set_ylabel("Out-of-Sample Utility $U_\\lambda$ (Math-xFam)")
     ax2.set_title("(b) Verifier-Transfer Ablation (Tier B Math, CV5)")
     ax2.axhline(0, color=PAL["light"], lw=0.8)
-    ax2.set_ylim(-0.185, 0.285)
-    ax2.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper right")
+    all_mv = v1 + v2
+    ymin_mv = min(0.0, min(all_mv) - 0.045)
+    ymax_mv = max(max(all_mv) * 1.40, 0.40)
+    ax2.set_ylim(ymin_mv, ymax_mv)
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.94, loc="upper right", ncol=2, fontsize=7.6)
     fig.tight_layout()
     save_fig(fig, fig_dir, "fig6_loco_and_transfer")
 
@@ -968,7 +1035,7 @@ def main():
 
     d = json.loads(Path(args.results).read_text())
     ldir = Path(args.latex_dir)
-    write_macros(d, ldir / "macros_auto.tex", main_tex_path=ldir / "main.tex")
+    write_macros(d, ldir / "macros_auto.tex", main_tex_path=ldir / "main.tex", extra_tex_paths=[ldir / "datasheet.tex"])
     write_tables(d, ldir / "tables")
     make_figures(d, ldir / "figures")
     print(f"GENERATED macros_auto.tex, 7 tables, and 6 PDF+PNG figures in {ldir}")

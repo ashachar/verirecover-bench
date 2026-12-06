@@ -163,7 +163,8 @@ def score_math_batch(tasks, llm_outs, v_model, v_tok, v_alias, batch_size=24):
             vp = (
                 "You are an independent Olympiad mathematics verifier. Audit the candidate solution step-by-step for arithmetic, "
                 "algebraic, case-counting, or setup errors. Do not assume it is correct; explicitly verify key equations.\n"
-                "Respond ONLY with a valid JSON object:\n"
+                "Do NOT write any step-by-step essay, markdown, or preamble. Start your response immediately with '{' and end with '}'.\n"
+                "Respond ONLY with a valid single-line JSON object (do NOT put unescaped backslashes inside JSON strings):\n"
                 '{"verdict": "PASS" or "FAIL", "error_class": "none" or "arithmetic_algebra" or "setup_logic" or "incomplete", "confidence": 0.0 to 1.0, "diagnostic": "one crisp sentence identifying the exact first mistake or confirming verification"}\n\n'
                 f"PROBLEM:\n{t['prompt_text']}\n\nCANDIDATE SOLUTION:\n{txt[:3000]}"
             )
@@ -171,14 +172,14 @@ def score_math_batch(tasks, llm_outs, v_model, v_tok, v_alias, batch_size=24):
             v_prompts.append(vp)
 
     if v_prompts:
-        v_outs = batched_generate(v_model, v_tok, v_alias, v_prompts, [260] * len(v_prompts), temp=0.0, batch_size=batch_size)
+        v_outs = batched_generate(v_model, v_tok, v_alias, v_prompts, [1000] * len(v_prompts), temp=0.0, batch_size=batch_size)
         for idx, vr in zip(v_idxs, v_outs):
-            vd = rc.extract_json_dict(vr["content"]) if vr["ok"] else None
+            vd = rc.extract_json_dict_v2(vr["content"]) if vr["ok"] else None
             v_toks = vr["prompt_tokens"] + vr["completion_tokens"]
             if not vd or str(vd.get("verdict", "")).upper() not in ("PASS", "FAIL"):
                 results[idx] = {
-                    "v_pass": True, "y_gold": ygolds[idx], "err_class": "none", "v_conf": 0.5,
-                    "diag": "", "pred_ans": preds[idx], "v_tokens": v_toks, "v_latency_ms": vr["latency_ms"],
+                    "v_pass": False, "y_gold": ygolds[idx], "err_class": "parse_error", "v_conf": 0.0,
+                    "diag": "Malformed verifier JSON (fail-closed).", "pred_ans": preds[idx], "v_tokens": v_toks, "v_latency_ms": vr["latency_ms"],
                 }
             else:
                 v_pass = str(vd["verdict"]).upper() == "PASS"
@@ -201,7 +202,7 @@ def run_model_tasks(model_alias, model, tok, tasks, score_batch_fn, batch_size=2
     """Execute full paired multi-round protocol in synchronized GPU batches across `tasks`."""
     n = len(tasks)
     os_prompts = [rc.build_os_prompt(t) for t in tasks]
-    mtoks = [{"bcb_code": 900, "lcb_code": 1100, "pddl_explicit": 1000, "pddl_abstract": 1000, "math_xfam": 1400}[t["suite"]] for t in tasks]
+    mtoks = [{"bcb_code": 900, "lcb_code": 1100, "pddl_explicit": 1000, "pddl_abstract": 1000, "math_xfam": 2000}[t["suite"]] for t in tasks]
     v_ids = [
         {
             "bcb_code": "unittest_first2",
@@ -346,6 +347,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--suites", nargs="+", default=None)
+    ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--batch-size", type=int, default=24)
     ap.add_argument("--cpu-workers", type=int, default=8)
     args = ap.parse_args()
@@ -353,68 +356,75 @@ def main():
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     all_tasks = [json.loads(l) for l in open(args.manifest) if l.strip()]
+    if args.suites:
+        allowed_suites = set(args.suites)
+        all_tasks = [t for t in all_tasks if t["suite"] in allowed_suites]
     nonmath = [t for t in all_tasks if t["suite"] != "math_xfam"]
     math_tasks = [t for t in all_tasks if t["suite"] == "math_xfam"]
+    if args.limit > 0:
+        nonmath = nonmath[:args.limit]
+        math_tasks = math_tasks[:args.limit]
     print(f"Loaded {len(all_tasks)} tasks ({len(nonmath)} non-math + {len(math_tasks)} math_xfam) | batch_size={args.batch_size}", flush=True)
 
-    # Phase A: Non-math suites (400 tasks per model, resuming cleanly if >=400 non-math already saved!)
+    # Phase A: Non-math suites
     t_all = time.monotonic()
-    for m_alias in ("qwen2.5-7b-instruct", "phi-4-mini-instruct"):
-        safe = m_alias.replace(":", "_")
-        out_p = out_dir / f"traces_{safe}.jsonl"
-        existing_nonmath = set()
-        if out_p.exists():
-            for line in out_p.open():
-                if line.strip():
-                    r = json.loads(line)
-                    if r["suite"] != "math_xfam" and r.get("os", {}).get("ok"):
-                        existing_nonmath.add((r["suite"], r["task_id"]))
-        if len(existing_nonmath) >= len(nonmath):
-            print(f"\n================ PHASE A SKIPPED (ALREADY {len(existing_nonmath)}/400 SAVED): {m_alias} ================", flush=True)
-            continue
-        print(f"\n================ PHASE A (NON-MATH 400): {m_alias} ================", flush=True)
-        model, tok = mlx_lm.load(MLX_REPOS[m_alias])
-        recs = run_model_tasks(
-            m_alias, model, tok, nonmath,
-            lambda ts, rs: score_nonmath_batch(ts, rs, cpu_workers=args.cpu_workers),
-            batch_size=args.batch_size,
-        )
-        # Write fresh clean Tier A file (100% uniform MLX 4-bit inference!)
-        with out_p.open("w") as f:
-            for r in recs:
-                f.write(json.dumps(r) + "\n")
-        print(f"  WROTE {len(recs)} non-math records -> {out_p} (elapsed {(time.monotonic()-t_all)/60:.1f}m)", flush=True)
-        del model, tok
-        gc.collect()
-        mx.clear_cache()
+    if nonmath:
+        for m_alias in ("qwen2.5-7b-instruct", "phi-4-mini-instruct"):
+            safe = m_alias.replace(":", "_")
+            out_p = out_dir / f"traces_{safe}.jsonl"
+            existing_nonmath = set()
+            if out_p.exists():
+                for line in out_p.open():
+                    if line.strip():
+                        r = json.loads(line)
+                        if r["suite"] != "math_xfam" and r.get("os", {}).get("ok"):
+                            existing_nonmath.add((r["suite"], r["task_id"]))
+            if len(existing_nonmath) >= len(nonmath):
+                print(f"\n================ PHASE A SKIPPED (ALREADY {len(existing_nonmath)}/{len(nonmath)} SAVED): {m_alias} ================", flush=True)
+                continue
+            print(f"\n================ PHASE A (NON-MATH {len(nonmath)}): {m_alias} ================", flush=True)
+            model, tok = mlx_lm.load(MLX_REPOS[m_alias])
+            recs = run_model_tasks(
+                m_alias, model, tok, nonmath,
+                lambda ts, rs: score_nonmath_batch(ts, rs, cpu_workers=args.cpu_workers),
+                batch_size=args.batch_size,
+            )
+            with out_p.open("w") as f:
+                for r in recs:
+                    f.write(json.dumps(r) + "\n")
+            print(f"  WROTE {len(recs)} non-math records -> {out_p} (elapsed {(time.monotonic()-t_all)/60:.1f}m)", flush=True)
+            del model, tok
+            gc.collect()
+            mx.clear_cache()
 
-    # Phase B: Cross-vendor math_xfam (100 tasks per model, BOTH small 4-bit models loaded simultaneously in ~7 GB RAM!)
-    print(f"\n================ PHASE B (CROSS-VENDOR MATH 200): qwen2.5-7b-instruct <-> phi-4-mini-instruct ================", flush=True)
-    q_mod, q_tok = mlx_lm.load(MLX_REPOS["qwen2.5-7b-instruct"])
-    p_mod, p_tok = mlx_lm.load(MLX_REPOS["phi-4-mini-instruct"])
+    if math_tasks:
+        # Phase B: Cross-vendor math_xfam (BOTH small 4-bit models loaded simultaneously in ~7 GB RAM)
+        print(f"\n================ PHASE B (CROSS-VENDOR MATH {len(math_tasks)*2}): qwen2.5-7b-instruct <-> phi-4-mini-instruct ================", flush=True)
+        q_mod, q_tok = mlx_lm.load(MLX_REPOS["qwen2.5-7b-instruct"])
+        p_mod, p_tok = mlx_lm.load(MLX_REPOS["phi-4-mini-instruct"])
 
-    # qwen2.5-7b-instruct verified by phi-4-mini-instruct
-    q_math = run_model_tasks(
-        "qwen2.5-7b-instruct", q_mod, q_tok, math_tasks,
-        lambda ts, rs: score_math_batch(ts, rs, p_mod, p_tok, "phi-4-mini-instruct", batch_size=args.batch_size),
-        batch_size=args.batch_size,
-    )
-    with (out_dir / "traces_qwen2.5-7b-instruct.jsonl").open("a") as f:
-        for r in q_math:
-            f.write(json.dumps(r) + "\n")
-    print(f"  APPENDED {len(q_math)} math_xfam records -> traces_qwen2.5-7b-instruct.jsonl", flush=True)
-
-    # phi-4-mini-instruct verified by qwen2.5-7b-instruct
-    p_math = run_model_tasks(
-        "phi-4-mini-instruct", p_mod, p_tok, math_tasks,
-        lambda ts, rs: score_math_batch(ts, rs, q_mod, q_tok, "qwen2.5-7b-instruct", batch_size=args.batch_size),
-        batch_size=args.batch_size,
-    )
-    with (out_dir / "traces_phi-4-mini-instruct.jsonl").open("a") as f:
-        for r in p_math:
-            f.write(json.dumps(r) + "\n")
-    print(f"  APPENDED {len(p_math)} math_xfam records -> traces_phi-4-mini-instruct.jsonl", flush=True)
-    print(f"\nALL 1,000 TIER A MLX TRAJECTORIES COMPLETE IN {(time.monotonic()-t_all)/60:.1f} MINUTES!", flush=True)
+        for gen_m, g_mod, g_tok, ver_m, v_mod, v_tok in (
+            ("qwen2.5-7b-instruct", q_mod, q_tok, "phi-4-mini-instruct", p_mod, p_tok),
+            ("phi-4-mini-instruct", p_mod, p_tok, "qwen2.5-7b-instruct", q_mod, q_tok),
+        ):
+            out_p = out_dir / f"traces_{gen_m}.jsonl"
+            existing_recs = []
+            if out_p.exists():
+                for line in out_p.open():
+                    if line.strip():
+                        r = json.loads(line)
+                        if r["suite"] != "math_xfam":
+                            existing_recs.append(r)
+            math_recs = run_model_tasks(
+                gen_m, g_mod, g_tok, math_tasks,
+                lambda ts, rs, vm=v_mod, vt=v_tok, va=ver_m: score_math_batch(ts, rs, vm, vt, va, batch_size=args.batch_size),
+                batch_size=args.batch_size,
+            )
+            with out_p.open("w") as f:
+                for r in existing_recs + math_recs:
+                    f.write(json.dumps(r) + "\n")
+            print(f"  WROTE {len(existing_recs)} non-math + {len(math_recs)} math_xfam -> {out_p.name}", flush=True)
+    print(f"\nALL TIER A MLX TRAJECTORIES COMPLETE IN {(time.monotonic()-t_all)/60:.1f} MINUTES!", flush=True)
 
 
 if __name__ == "__main__":

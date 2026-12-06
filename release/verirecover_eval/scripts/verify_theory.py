@@ -279,6 +279,116 @@ def verify_theorem_3_maurer_pontil(trials=2000, seed=20261127):
     }
 
 
+def verify_theorem_3b_betting_evalue():
+    """Verify Exact Asymmetric-Support Order-Invariant Mixture Betting E-Value Gate (Theorem 3B):
+      1. Finite-sample zero-slack Pareto safety (FWER <= delta at sharp null Delta=0 and adverse Delta<0)
+      2. Exact 100% permutation invariance under cluster reordering (< 1e-12)
+      3. Decisive K=50 activation power vs Maurer-Pontil CAL-SWITCH-EB under collapsed & repair regimes.
+    """
+    rng = np.random.default_rng(20261204)
+    lam, delta, K_cl = 2.0, 0.05, 50
+    R = 1.0 + lam
+    grid_frac = np.linspace(0.05, 0.95, 19)
+
+    def bet_ek(Ds, lo, hi):
+        if hi <= 0.0:
+            return 0.0
+        X = (np.asarray(Ds, dtype=float) - lo) / (hi - lo)
+        m0 = (0.0 - lo) / (hi - lo)
+        if m0 <= 1e-12:
+            return float("inf") if np.any(X > 1e-12) else 0.0
+        vals = []
+        for lg in (grid_frac / m0):
+            terms = 1.0 + lg * (X - m0)
+            assert np.all(terms > 0.049), f"Positivity violated: min term {terms.min()}"
+            vals.append(float(np.sum(np.log(terms))))
+        mx = max(vals)
+        return float(math.exp(mx) * sum(math.exp(v - mx) for v in vals) / len(vals))
+
+    # 0. Exact Boundary Branches & Non-Degenerate Hypothesis Counts (Theorem 4 Audit Fixes)
+    # 0a: u_{z,a} <= 0 -> E_K := 0 (includes (ACCEPTED, ABSTAIN) at lambda=0 where [-1, 0], m0=1)
+    assert bet_ek(np.zeros(K_cl), -1.0, 0.0) == 0.0
+    assert bet_ek(np.full(K_cl, -1.0), -1.0, 0.0) == 0.0
+    assert bet_ek(np.zeros(K_cl), 0.0, 0.0) == 0.0
+    # 0b: m0 = 0 (support [0, 1] at lambda=0 for REJECTED) -> inf iff max > 0 else 0
+    assert bet_ek(np.zeros(K_cl), 0.0, 1.0) == 0.0
+    pos_one = np.zeros(K_cl); pos_one[0] = 1.0
+    assert math.isinf(bet_ek(pos_one, 0.0, 1.0))
+    # 0c: Exact non-degenerate candidate counts M_eff for both pi0=OS-Gate and pi0=REP-2
+    acc_actions = ("OS-Gate", "SR-Gate", "ABSTAIN")
+    rej_actions = ("OS-Gate", "REP-2", "RED-2", "REP->RED", "RV-2", "KEEP-SHIP", "ABSTAIN")
+    def cand_count(pi0_name, n_rej_strata):
+        c_acc = [a for a in acc_actions if a != pi0_name and not (pi0_name == "REP-2" and a == "OS-Gate")]
+        c_rej = [a for a in rej_actions if a != pi0_name and a != "ABSTAIN"]
+        return len(c_acc) + n_rej_strata * len(c_rej)
+    assert cand_count("OS-Gate", 1) == 7 and cand_count("OS-Gate", 4) == 22
+    assert cand_count("REP-2", 1) == 7 and cand_count("REP-2", 4) == 22
+
+    # 1. Permutation invariance check
+    Ds_perm = rng.choice([-1.0, 0.0, lam], size=K_cl, p=[0.2, 0.3, 0.5])
+    e1 = bet_ek(Ds_perm, -1.0, lam)
+    e2 = bet_ek(rng.permutation(Ds_perm), -1.0, lam)
+    assert abs(e1 - e2) / max(e1, 1.0) < 1e-12, f"Not permutation invariant: {e1} vs {e2}"
+
+    # 2. Sharp null boundary check: binary ACCEPTED ABSTAIN vs OS-Gate at prec = lam/(1+lam) -> E[D] = 0
+    null_fp, adv_fp = 0, 0
+    n_null = 2000
+    thresh = 1.0 / delta
+    p_pos_null = 1.0 / (1.0 + lam)
+    p_pos_adv = 0.25
+    for _ in range(n_null):
+        D0 = np.where(rng.random(K_cl) < p_pos_null, lam, -1.0)
+        if bet_ek(D0, -1.0, lam) >= thresh:
+            null_fp += 1
+        Da = np.where(rng.random(K_cl) < p_pos_adv, lam, -1.0)
+        if bet_ek(Da, -1.0, lam) >= thresh:
+            adv_fp += 1
+    assert null_fp / n_null <= delta, f"Null FP exceeded delta: {null_fp / n_null}"
+    assert adv_fp / n_null <= delta * 0.25, f"Adverse FP too high: {adv_fp / n_null}"
+
+    # 3. K=50 Power comparison vs Maurer-Pontil CAL-SWITCH-EB on repair-favored regime
+    mp_fires, bet_fires = 0, 0
+    L_mp = math.log(4.0 * 7.0 / delta)
+    for _ in range(500):
+        u = rng.random(K_cl)
+        Dr = np.where(u < 0.24, 1.0, np.where(u < 0.26, -lam, 0.0))
+        rad_mp = math.sqrt(2.0 * float(Dr.var(ddof=1)) * L_mp / K_cl) + (7.0 * R * L_mp) / (3.0 * (K_cl - 1))
+        if float(Dr.mean()) - rad_mp > 0:
+            mp_fires += 1
+        if bet_ek(Dr, -lam, 1.0) >= 7.0 / delta:
+            bet_fires += 1
+    assert bet_fires > mp_fires, f"Betting failed to dominate Maurer-Pontil power: {bet_fires} vs {mp_fires}"
+
+    # 4. General incumbent pi0 = REP-2 sharp-null & adverse verification
+    # Supports: [-1, lam] for (ACCEPTED, ABSTAIN) and (REJECTED, OS-Gate); [-R, R] otherwise.
+    rep2_null_fp, rep2_adv_fp = 0, 0
+    for _ in range(n_null):
+        # Sharp null on [-R, R] symmetric mean-0 switch (e.g., RED-2 vs REP-2)
+        D_sym0 = rng.choice([-R, R], size=K_cl, p=[0.5, 0.5])
+        if bet_ek(D_sym0, -R, R) >= thresh:
+            rep2_null_fp += 1
+        # Adverse difference on (REJECTED, OS-Gate) with support [-1, lam] and E[D] < 0
+        D_adv = np.where(rng.random(K_cl) < 0.25, lam, -1.0)
+        if bet_ek(D_adv, -1.0, lam) >= thresh:
+            rep2_adv_fp += 1
+    assert rep2_null_fp / n_null <= delta, f"REP-2 sharp null FP exceeded delta: {rep2_null_fp / n_null}"
+    assert rep2_adv_fp / n_null <= delta * 0.25, f"REP-2 adverse FP too high: {rep2_adv_fp / n_null}"
+
+    return {
+        "status": "VERIFIED",
+        "K_clusters": K_cl,
+        "M_eff_Z2_both_incumbents": 7,
+        "M_eff_Z5_both_incumbents": 22,
+        "perm_invariance_rel_err": abs(e1 - e2) / max(e1, 1.0),
+        "sharp_null_fp_rate": round(null_fp / n_null, 4),
+        "adverse_fp_rate": round(adv_fp / n_null, 4),
+        "rep2_incumbent_null_fp_rate": round(rep2_null_fp / n_null, 4),
+        "rep2_incumbent_adverse_fp_rate": round(rep2_adv_fp / n_null, 4),
+        "K50_power_maurer_pontil": round(mp_fires / 500, 4),
+        "K50_power_betting_evalue": round(bet_fires / 500, 4),
+    }
+
+
 def verify_theorem_4(trials=2000, seed=20261127):
     """Verify Theorem 4 scalar drift decomposition bound with three-event union bound log(6/delta)."""
     rng = np.random.default_rng(seed)
@@ -327,6 +437,7 @@ if __name__ == "__main__":
         "proposition_1": verify_proposition_1(),
         "theorem_2_and_corollaries": verify_theorem_2_and_corollaries(),
         "theorem_3_maurer_pontil": verify_theorem_3_maurer_pontil(),
+        "theorem_3b_betting_evalue": verify_theorem_3b_betting_evalue(),
         "theorem_4": verify_theorem_4(),
     }
     print(json.dumps(out, indent=2))
