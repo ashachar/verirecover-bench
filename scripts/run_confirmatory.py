@@ -560,8 +560,6 @@ def run_one_instance(model_alias, task):
     }[suite]
 
     mtok = {"bcb_code": 1100, "lcb_code": 1400, "pddl_explicit": 1300, "pddl_abstract": 1300, "math_xfam": 2000}[suite]
-    if is_tier_a and suite == "math_xfam":
-        mtok = 1600
 
     def score_fn(txt):
         if suite == "bcb_code": return score_bcb(txt, task)

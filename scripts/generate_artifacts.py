@@ -1005,7 +1005,7 @@ def write_tables(d: dict, tab_dir: Path):
         t.append("\\texttt{half5050} Cal Median $N_z$ & " + " & ".join(f"{sp[c]['median']:.1f}" for c in st_cols) + " \\\\")
         t += [
             "\\midrule",
-            "\\multicolumn{6}{@{}l}{\\emph{Panel B: PDDL 0/100 Failure Mechanism Diagnosis ($v_{\\mathrm{pass}}=0, Y=0$, token caps) and \\texttt{v1.1.0} Clean Laundering:}} \\\\",
+            "\\multicolumn{6}{@{}l}{\\emph{Panel B: PDDL 0/100 Failure Mechanism Diagnosis ($v_{\\mathrm{pass}}=0, Y=0$, token caps):}} \\\\",
             "Model\\,|\\,Suite (Cap) & \\texttt{v1\\_schema} (R0) & Med Tok & R0 Near Cap & REP[0] Near Cap & Notes \\\\",
             "\\midrule",
         ]
@@ -1018,7 +1018,12 @@ def write_tables(d: dict, tab_dir: Path):
                 f"{p['os_near_cap']}/100 & {p['rep1_near_cap']}/100 & {note} \\\\"
             )
         if vcl:
-            t.append("\\midrule")
+            t += [
+                "\\midrule",
+                "\\multicolumn{6}{@{}l}{\\emph{Panel C: \\texttt{v1.1.0}-Consistent Clean Laundering Sensitivities (Clustered Sign-Flip $p$-Values):}} \\\\",
+                "\\multicolumn{2}{@{}l}{Clean Slice ($n_D$, Clusters)} & \\texttt{REP-2} & \\texttt{RED-2} & Diff & 95\\% CI, $p$-value \\\\",
+                "\\midrule",
+            ]
             for k_lbl, disp_lbl in (("Clean_26_excl_TierA_PDDL", "\\texttt{Clean-26} (excl.\\ 4 Tier~A PDDL)"), ("NonFloor_23_excl_7_zero", "\\texttt{NonFloor-23} (excl.\\ 7 floor cells)")):
                 r = vcl[k_lbl]
                 ci = f"[{100*r['ci95_cluster'][0]:+.1f},{100*r['ci95_cluster'][1]:+.1f}]"
